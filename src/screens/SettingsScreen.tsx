@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Alert,
   Pressable,
+  Share,
   ScrollView,
   StyleSheet,
   Text,
@@ -28,14 +29,27 @@ const THEME_OPTIONS: { value: 'light' | 'dark' | 'system'; label: string }[] = [
 export function SettingsScreen() {
   const navigation = useNavigation();
   const { colors, theme, setTheme } = useTheme();
-  const { notes, deleteNote, translation, setTranslation } = useNotesContext();
+  const { notes, translation, setTranslation, deleteAllNotes, exportNotes } = useNotesContext();
 
   const handleTranslationChange = (value: Translation) => {
     setTranslation(value);
   };
 
-  const handleExport = () => {
-    Alert.alert('Export Notes', 'Coming soon');
+  const handleExport = async () => {
+    if (notes.length === 0) {
+      Alert.alert('No Notes', 'There are no notes to export.');
+      return;
+    }
+
+    try {
+      const payload = await exportNotes();
+      await Share.share({
+        title: 'Sermonotes Export',
+        message: payload,
+      });
+    } catch {
+      Alert.alert('Export Failed', 'Unable to export notes right now.');
+    }
   };
 
   const handleDeleteAll = () => {
@@ -52,7 +66,7 @@ export function SettingsScreen() {
           text: 'Delete All',
           style: 'destructive',
           onPress: () => {
-            notes.forEach((note) => deleteNote(note.id));
+            deleteAllNotes();
           },
         },
       ],
