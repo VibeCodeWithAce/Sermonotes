@@ -22,6 +22,8 @@ type NotesContextType = {
   deleteNote: (id: string) => Promise<void>;
   getNote: (id: string) => Promise<Note | null>;
   searchNotes: (query: string) => Promise<Note[]>;
+  deleteAllNotes: () => Promise<void>;
+  exportNotes: () => Promise<string>;
 };
 
 const NotesContext = createContext<NotesContextType | null>(null);
@@ -254,6 +256,34 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     [getDb, notes],
   );
 
+
+
+  const deleteAllNotes = useCallback(async () => {
+    try {
+      const db = await getDb();
+      if (!db) {
+        console.error('Database not initialized, cannot delete all notes');
+        return;
+      }
+      await db.withTransactionAsync(async () => {
+        await db.runAsync('DELETE FROM notes');
+      });
+      setNotes([]);
+    } catch (error) {
+      console.error('Failed to delete all notes:', error);
+    }
+  }, [getDb]);
+
+  const exportNotes = useCallback(async (): Promise<string> => {
+    const sorted = [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return JSON.stringify({
+      app: 'Sermonotes',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      notes: sorted,
+    }, null, 2);
+  }, [notes]);
+
   const setTranslation = useCallback((newTranslation: Translation) => {
     setTranslationState(newTranslation);
     AsyncStorage.setItem(TRANSLATION_KEY, newTranslation);
@@ -287,6 +317,8 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
         deleteNote,
         getNote,
         searchNotes,
+        deleteAllNotes,
+        exportNotes,
       }}
     >
       {children}

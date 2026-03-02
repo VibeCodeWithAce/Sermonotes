@@ -2,24 +2,24 @@ import { DetectedVerse } from '../types';
 
 const BOOK_ABBREVIATIONS: Record<string, string> = {
   // Old Testament
-  'gen': 'Genesis',
-  'ge': 'Genesis',
-  'genesis': 'Genesis',
-  'ex': 'Exodus',
-  'exod': 'Exodus',
-  'exodus': 'Exodus',
-  'lev': 'Leviticus',
-  'leviticus': 'Leviticus',
-  'num': 'Numbers',
-  'numbers': 'Numbers',
-  'deut': 'Deuteronomy',
-  'dt': 'Deuteronomy',
-  'deuteronomy': 'Deuteronomy',
-  'josh': 'Joshua',
-  'joshua': 'Joshua',
-  'judg': 'Judges',
-  'judges': 'Judges',
-  'ruth': 'Ruth',
+  gen: 'Genesis',
+  ge: 'Genesis',
+  genesis: 'Genesis',
+  ex: 'Exodus',
+  exod: 'Exodus',
+  exodus: 'Exodus',
+  lev: 'Leviticus',
+  leviticus: 'Leviticus',
+  num: 'Numbers',
+  numbers: 'Numbers',
+  deut: 'Deuteronomy',
+  dt: 'Deuteronomy',
+  deuteronomy: 'Deuteronomy',
+  josh: 'Joshua',
+  joshua: 'Joshua',
+  judg: 'Judges',
+  judges: 'Judges',
+  ruth: 'Ruth',
   '1 sam': '1 Samuel',
   '1 samuel': '1 Samuel',
   '2 sam': '2 Samuel',
@@ -34,83 +34,83 @@ const BOOK_ABBREVIATIONS: Record<string, string> = {
   '2 chron': '2 Chronicles',
   '2 chr': '2 Chronicles',
   '2 chronicles': '2 Chronicles',
-  'ezra': 'Ezra',
-  'neh': 'Nehemiah',
-  'nehemiah': 'Nehemiah',
-  'esth': 'Esther',
-  'esther': 'Esther',
-  'job': 'Job',
-  'ps': 'Psalms',
-  'psalm': 'Psalms',
-  'psalms': 'Psalms',
-  'prov': 'Proverbs',
-  'pr': 'Proverbs',
-  'proverbs': 'Proverbs',
-  'eccl': 'Ecclesiastes',
-  'eccles': 'Ecclesiastes',
-  'ecclesiastes': 'Ecclesiastes',
-  'song': 'Song of Solomon',
+  ezra: 'Ezra',
+  neh: 'Nehemiah',
+  nehemiah: 'Nehemiah',
+  esth: 'Esther',
+  esther: 'Esther',
+  job: 'Job',
+  ps: 'Psalms',
+  psalm: 'Psalms',
+  psalms: 'Psalms',
+  prov: 'Proverbs',
+  pr: 'Proverbs',
+  proverbs: 'Proverbs',
+  eccl: 'Ecclesiastes',
+  eccles: 'Ecclesiastes',
+  ecclesiastes: 'Ecclesiastes',
+  song: 'Song of Solomon',
   'song of solomon': 'Song of Solomon',
-  'sos': 'Song of Solomon',
-  'isa': 'Isaiah',
-  'isaiah': 'Isaiah',
-  'jer': 'Jeremiah',
-  'jeremiah': 'Jeremiah',
-  'lam': 'Lamentations',
-  'lamentations': 'Lamentations',
-  'ezek': 'Ezekiel',
-  'ezekiel': 'Ezekiel',
-  'dan': 'Daniel',
-  'daniel': 'Daniel',
-  'hos': 'Hosea',
-  'hosea': 'Hosea',
-  'joel': 'Joel',
-  'amos': 'Amos',
-  'obad': 'Obadiah',
-  'obadiah': 'Obadiah',
-  'jonah': 'Jonah',
-  'mic': 'Micah',
-  'micah': 'Micah',
-  'nah': 'Nahum',
-  'nahum': 'Nahum',
-  'hab': 'Habakkuk',
-  'habakkuk': 'Habakkuk',
-  'zeph': 'Zephaniah',
-  'zephaniah': 'Zephaniah',
-  'hag': 'Haggai',
-  'haggai': 'Haggai',
-  'zech': 'Zechariah',
-  'zechariah': 'Zechariah',
-  'mal': 'Malachi',
-  'malachi': 'Malachi',
+  sos: 'Song of Solomon',
+  isa: 'Isaiah',
+  isaiah: 'Isaiah',
+  jer: 'Jeremiah',
+  jeremiah: 'Jeremiah',
+  lam: 'Lamentations',
+  lamentations: 'Lamentations',
+  ezek: 'Ezekiel',
+  ezekiel: 'Ezekiel',
+  dan: 'Daniel',
+  daniel: 'Daniel',
+  hos: 'Hosea',
+  hosea: 'Hosea',
+  joel: 'Joel',
+  amos: 'Amos',
+  obad: 'Obadiah',
+  obadiah: 'Obadiah',
+  jonah: 'Jonah',
+  mic: 'Micah',
+  micah: 'Micah',
+  nah: 'Nahum',
+  nahum: 'Nahum',
+  hab: 'Habakkuk',
+  habakkuk: 'Habakkuk',
+  zeph: 'Zephaniah',
+  zephaniah: 'Zephaniah',
+  hag: 'Haggai',
+  haggai: 'Haggai',
+  zech: 'Zechariah',
+  zechariah: 'Zechariah',
+  mal: 'Malachi',
+  malachi: 'Malachi',
 
   // New Testament
-  'matt': 'Matthew',
-  'mt': 'Matthew',
-  'matthew': 'Matthew',
-  'mk': 'Mark',
-  'mark': 'Mark',
-  'lk': 'Luke',
-  'luke': 'Luke',
-  'jn': 'John',
-  'john': 'John',
-  'acts': 'Acts',
-  'rom': 'Romans',
-  'romans': 'Romans',
+  matt: 'Matthew',
+  mt: 'Matthew',
+  matthew: 'Matthew',
+  mk: 'Mark',
+  mark: 'Mark',
+  lk: 'Luke',
+  luke: 'Luke',
+  jn: 'John',
+  john: 'John',
+  acts: 'Acts',
+  rom: 'Romans',
+  romans: 'Romans',
   '1 cor': '1 Corinthians',
   '1 co': '1 Corinthians',
   '1 corinthians': '1 Corinthians',
   '2 cor': '2 Corinthians',
   '2 co': '2 Corinthians',
   '2 corinthians': '2 Corinthians',
-  'gal': 'Galatians',
-  'galatians': 'Galatians',
-  'eph': 'Ephesians',
-  'ephesians': 'Ephesians',
-  'phil': 'Philippians',
-  'philippians': 'Philippians',
-  'col': 'Colossians',
-  'colossians': 'Colossians',
+  gal: 'Galatians',
+  galatians: 'Galatians',
+  eph: 'Ephesians',
+  ephesians: 'Ephesians',
+  phil: 'Philippians',
+  philippians: 'Philippians',
+  col: 'Colossians',
+  colossians: 'Colossians',
   '1 thess': '1 Thessalonians',
   '1 th': '1 Thessalonians',
   '1 thessalonians': '1 Thessalonians',
@@ -121,14 +121,14 @@ const BOOK_ABBREVIATIONS: Record<string, string> = {
   '1 timothy': '1 Timothy',
   '2 tim': '2 Timothy',
   '2 timothy': '2 Timothy',
-  'tit': 'Titus',
-  'titus': 'Titus',
-  'philem': 'Philemon',
-  'philemon': 'Philemon',
-  'heb': 'Hebrews',
-  'hebrews': 'Hebrews',
-  'jas': 'James',
-  'james': 'James',
+  tit: 'Titus',
+  titus: 'Titus',
+  philem: 'Philemon',
+  philemon: 'Philemon',
+  heb: 'Hebrews',
+  hebrews: 'Hebrews',
+  jas: 'James',
+  james: 'James',
   '1 pet': '1 Peter',
   '1 pe': '1 Peter',
   '1 peter': '1 Peter',
@@ -141,31 +141,30 @@ const BOOK_ABBREVIATIONS: Record<string, string> = {
   '2 john': '2 John',
   '3 jn': '3 John',
   '3 john': '3 John',
-  'jude': 'Jude',
-  'rev': 'Revelation',
-  'revelation': 'Revelation',
+  jude: 'Jude',
+  rev: 'Revelation',
+  revelation: 'Revelation',
 };
 
-// Build regex pattern from all abbreviation keys, longest first to avoid partial matches
 const bookPatterns = Object.keys(BOOK_ABBREVIATIONS)
   .sort((a, b) => b.length - a.length)
-  .map((key) => key.replace(/\s/g, '\\s+'))
+  .map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*'))
   .join('|');
 
 const VERSE_REGEX = new RegExp(
-  `\\b(${bookPatterns})\\.?\\s+(\\d+):(\\d+)(?:\\s*-\\s*(\\d+))?\\b`,
+  `\\b(${bookPatterns})\\.?\\s*(\\d+):(\\d+)(?:\\s*[-–—]\\s*(\\d+))?(?=\\b|[\\s,.;!?)]|$)`,
   'gi',
 );
 
 export function detectVerses(text: string): DetectedVerse[] {
   const results: DetectedVerse[] = [];
+  const seen = new Set<string>();
   let match: RegExpExecArray | null;
 
-  // Reset regex state
   VERSE_REGEX.lastIndex = 0;
 
   while ((match = VERSE_REGEX.exec(text)) !== null) {
-    const raw = match[0];
+    const raw = match[0].trim();
     const bookRaw = match[1];
     const chapter = parseInt(match[2], 10);
     const verseStart = parseInt(match[3], 10);
@@ -177,6 +176,10 @@ export function detectVerses(text: string): DetectedVerse[] {
     const fullReference = verseEnd
       ? `${book} ${chapter}:${verseStart}-${verseEnd}`
       : `${book} ${chapter}:${verseStart}`;
+
+    const key = `${fullReference}:${raw.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
 
     results.push({
       raw,
@@ -192,6 +195,10 @@ export function detectVerses(text: string): DetectedVerse[] {
 }
 
 export function getFullBookName(abbreviation: string): string | null {
-  const normalized = abbreviation.trim().toLowerCase().replace(/\.\s*$/, '');
+  const normalized = abbreviation
+    .trim()
+    .toLowerCase()
+    .replace(/\.\s*$/, '')
+    .replace(/\s+/g, ' ');
   return BOOK_ABBREVIATIONS[normalized] ?? null;
 }

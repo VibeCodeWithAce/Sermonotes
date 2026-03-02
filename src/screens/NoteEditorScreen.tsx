@@ -28,11 +28,13 @@ import { useNotesContext } from '../context/NotesContext';
 import { detectVerses } from '../utils/verseDetector';
 import { fetchVerse } from '../utils/bibleApi';
 import { Translation, DetectedVerse } from '../types';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Colors
 const DARK_GRAY = '#2C2C2E';
 const GOLD = '#C9A86C';
 const WHITE = '#FFFFFF';
+const RECENT_VERSES_KEY = 'sermonotes_recent_verses';
 
 type EditorRouteParams = {
   NoteEditor: { noteId: string | null };
@@ -68,8 +70,11 @@ function NoteEditor({
   // Detected verses for display
   const [detectedVerses, setDetectedVerses] = useState<DetectedVerse[]>([]);
 
-  // Track already-highlighted verse references to avoid re-processing
-  const highlightedRefs = useRef<Set<string>>(new Set());
+  // Find-in-note state
+  const [findVisible, setFindVisible] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findMatches, setFindMatches] = useState(0);
+  const [recentVerses, setRecentVerses] = useState<string[]>([]);
 
   // Toolbar formatting state
   const [isBoldActive, setIsBoldActive] = useState(false);
@@ -190,45 +195,11 @@ function NoteEditor({
     }
   }, [actualTheme, editor, buildThemeCSS]);
 
-  // Function to highlight verses in HTML content
-  const highlightVersesInContent = useCallback((html: string, verses: DetectedVerse[]): string => {
-    let result = html;
-
-    verses.forEach(verse => {
-      // Only highlight if not already highlighted
-      if (!result.includes(`data-verse="${verse.fullReference}"`)) {
-        // Escape special regex characters in the raw verse text
-        const escaped = verse.raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        // Create regex to find the raw verse text, avoiding already-wrapped spans and inside tags
-        const regex = new RegExp(`(?<![\\w-])(?<!data-verse=")\\b(${escaped})\\b(?![^<]*>)`, 'gi');
-
-        result = result.replace(regex,
-          `<span class="verse-ref" data-verse="${verse.fullReference}" data-raw="${verse.raw}">$1</span>`
-        );
-      }
-    });
-
-    return result;
-  }, []);
-
-  // Apply highlighting when NEW verses are detected
+  // Track references for note metadata without mutating editor HTML (prevents fragile regex replacements).
   useEffect(() => {
-    if (!editor || !editorReady || detectedVerses.length === 0) return;
-
-    const newVerses = detectedVerses.filter(v => !highlightedRefs.current.has(v.fullReference));
-    if (newVerses.length === 0) return;
-
-    // Mark as highlighted before async operation
-    newVerses.forEach(v => highlightedRefs.current.add(v.fullReference));
-
-    // Get current HTML and apply highlighting
-    editor.getHTML().then(html => {
-      const highlighted = highlightVersesInContent(html, newVerses);
-      if (highlighted !== html) {
-        editor.setContent(highlighted);
-      }
-    });
-  }, [detectedVerses, editor, editorReady, highlightVersesInContent]);
+    const refs = detectedVerses.map((v) => v.fullReference);
+    fetchedRefs.current = new Set(refs);
+  }, [detectedVerses]);
 
   // Inject click handler for verse taps
   useEffect(() => {
@@ -316,6 +287,20 @@ function NoteEditor({
     setSheetTranslation(translation);
     translationRef.current = translation;
   }, [translation]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(RECENT_VERSES_KEY).then((saved) => {
+      if (!saved) return;
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setRecentVerses(parsed.filter((v): v is string => typeof v === 'string').slice(0, 8));
+        }
+      } catch {
+        // ignore invalid cache
+      }
+    });
+  }, []);
 
   // Focus title for new notes
   useEffect(() => {
@@ -439,6 +424,11 @@ function NoteEditor({
       if (verse) {
         setFetchedVerseText(verse.text);
         fetchedRefs.current.add(verseRef);
+        setRecentVerses((prev) => {
+          const next = [verseRef, ...prev.filter((item) => item !== verseRef)].slice(0, 8);
+          AsyncStorage.setItem(RECENT_VERSES_KEY, JSON.stringify(next));
+          return next;
+        });
       } else {
         setFetchedVerseText('Could not load verse text.');
       }
@@ -498,6 +488,10 @@ function NoteEditor({
       if (typeof data !== 'string') return;
 
       const message = JSON.parse(data);
+      if (message.type === 'find-count') {
+        setFindMatches(Number(message.payload?.count) || 0);
+        return;
+      }
       if (message.type === 'verse-tap' && message.payload) {
         const { ref, raw } = message.payload;
         if (ref) {
@@ -541,6 +535,29 @@ function NoteEditor({
   const handleMoreOptions = useCallback(() => {
     setMoreMenuVisible(true);
   }, []);
+
+  const runFindInNote = useCallback((query: string) => {
+    if (!editor || !query.trim()) {
+      setFindMatches(0);
+      return;
+    }
+
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const js = `
+      (function() {
+        var root = document.querySelector('.ProseMirror');
+        if (!root) return;
+        root.innerHTML = root.innerHTML.replace(/<mark class="find-hit">(.*?)<\\/mark>/gi, '$1');
+        var regex = new RegExp(${JSON.stringify(escaped)}, 'gi');
+        var html = root.innerHTML;
+        var matches = html.match(regex) || [];
+        root.innerHTML = html.replace(regex, '<mark class="find-hit" style="background:#FFD54F;color:#1C1C1E;border-radius:2px;">$&</mark>');
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'find-count', payload: { count: matches.length } }));
+      })();
+      true;
+    `;
+    editor.injectJS(js);
+  }, [editor]);
 
   // Handle title submit - focus the editor
   const handleTitleSubmit = useCallback(() => {
@@ -644,6 +661,7 @@ function NoteEditor({
               style={styles.menuItem}
               onPress={() => {
                 setMoreMenuVisible(false);
+                setFindVisible(true);
               }}
             >
               <Text style={styles.menuIcon}>🔍</Text>
@@ -663,6 +681,35 @@ function NoteEditor({
               </TouchableOpacity>
             )}
           </View>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={findVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFindVisible(false)}
+      >
+        <Pressable style={styles.menuOverlay} onPress={() => setFindVisible(false)}>
+          <Pressable style={styles.findBox} onPress={() => {}}>
+            <Text style={styles.findTitle}>Find in Note</Text>
+            <TextInput
+              style={styles.findInput}
+              placeholder="Type text to highlight"
+              placeholderTextColor="#8E8E93"
+              value={findQuery}
+              onChangeText={setFindQuery}
+            />
+            <View style={styles.findActions}>
+              <Text style={styles.findMatchText}>{findMatches} matches</Text>
+              <TouchableOpacity
+                onPress={() => runFindInNote(findQuery)}
+                style={styles.findButton}
+              >
+                <Text style={styles.findButtonText}>Find</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
         </Pressable>
       </Modal>
 
@@ -704,6 +751,20 @@ function NoteEditor({
               ))}
             </View>
 
+            {recentVerses.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.recentRow}>
+                {recentVerses.map((ref) => (
+                  <TouchableOpacity
+                    key={ref}
+                    style={styles.recentChip}
+                    onPress={() => handleVerseTap(ref, ref)}
+                  >
+                    <Text style={styles.recentChipText}>{ref}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+
             {/* Verse text */}
             <ScrollView style={styles.verseTextContainer} keyboardShouldPersistTaps="handled">
               {isLoadingVerse ? (
@@ -743,6 +804,19 @@ function NoteEditor({
           blurOnSubmit={true}
           onSubmitEditing={handleTitleSubmit}
         />
+        {detectedVerses.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.verseChipsRow}>
+            {detectedVerses.slice(0, 8).map((verse) => (
+              <TouchableOpacity
+                key={`${verse.fullReference}-${verse.raw}`}
+                style={styles.verseChip}
+                onPress={() => handleVerseTap(verse.fullReference, verse.raw)}
+              >
+                <Text style={styles.verseChipText}>{verse.raw}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
       </View>
 
       {/* Rich Text Editor - fills remaining space */}
@@ -990,6 +1064,49 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     color: WHITE,
   },
+
+  findBox: {
+    minWidth: 280,
+    maxWidth: 360,
+    borderRadius: 12,
+    backgroundColor: DARK_GRAY,
+    padding: 14,
+  },
+  findTitle: {
+    fontSize: 16,
+    color: WHITE,
+    fontWeight: '600',
+    marginBottom: 10,
+  },
+  findInput: {
+    borderWidth: 1,
+    borderColor: '#3A3A3C',
+    borderRadius: 10,
+    color: WHITE,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+  },
+  findActions: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  findMatchText: {
+    color: '#C7C7CC',
+    fontSize: 13,
+  },
+  findButton: {
+    backgroundColor: GOLD,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  findButtonText: {
+    color: WHITE,
+    fontWeight: '600',
+  },
   // Title styles
   titleContainer: {
     paddingHorizontal: 16,
@@ -998,6 +1115,25 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '600',
     paddingVertical: 8,
+  },
+
+  verseChipsRow: {
+    marginTop: 8,
+    marginBottom: 2,
+  },
+  verseChip: {
+    backgroundColor: 'rgba(201, 168, 108, 0.18)',
+    borderColor: 'rgba(201, 168, 108, 0.45)',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginRight: 8,
+  },
+  verseChipText: {
+    color: '#C9A86C',
+    fontSize: 12,
+    fontWeight: '600',
   },
   // Editor styles
   editorContainer: {
@@ -1094,6 +1230,22 @@ const styles = StyleSheet.create({
     color: WHITE,
     textAlign: 'center',
     marginBottom: 16,
+  },
+  recentRow: {
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  recentChip: {
+    backgroundColor: 'rgba(201, 168, 108, 0.2)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginRight: 8,
+  },
+  recentChipText: {
+    color: GOLD,
+    fontSize: 12,
+    fontWeight: '600',
   },
   translationPicker: {
     flexDirection: 'row',
