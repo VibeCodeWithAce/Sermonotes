@@ -6,6 +6,7 @@ export type Note = {
   id: string;
   title: string;
   content: string;
+  plainText: string;
   verses: string[];
   createdAt: string;
   updatedAt: string;

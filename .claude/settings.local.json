@@ -2,7 +2,15 @@
   "permissions": {
     "allow": [
       "Bash(npm test)",
-      "Bash(npx tsc:*)"
+      "Bash(npx tsc:*)",
+      "WebFetch(domain:10play.github.io)",
+      "WebFetch(domain:github.com)",
+      "WebSearch",
+      "Bash(npm install:*)",
+      "Bash(npm uninstall:*)",
+      "WebFetch(domain:www.npmjs.com)",
+      "Bash(npm start)",
+      "Bash(npx expo start:*)"
     ]
   }
 }

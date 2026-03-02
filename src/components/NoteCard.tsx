@@ -44,9 +44,10 @@ function CardContent({ note, onPress, colors, actualTheme }: {
   colors: any;
   actualTheme: 'light' | 'dark';
 }) {
-  const preview = note.content.length > 80
-    ? note.content.slice(0, 80) + '…'
-    : note.content;
+  const previewText = note.plainText || note.content.replace(/<[^>]*>/g, ' ').trim();
+  const preview = previewText.length > 80
+    ? previewText.slice(0, 80) + '…'
+    : previewText;
 
   return (
     <Pressable

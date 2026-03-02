@@ -14,12 +14,17 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { RichEditor } from 'react-native-pell-rich-editor';
+import {
+  RichText,
+  useEditorBridge,
+  useEditorContent,
+  TenTapStartKit,
+  PlaceholderBridge,
+} from '@10play/tentap-editor';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme } from '../context/ThemeContext';
-import { useNotes } from '../hooks/useNotes';
+import { useNotesContext } from '../context/NotesContext';
 import { detectVerses } from '../utils/verseDetector';
 import { fetchVerse } from '../utils/bibleApi';
 import { Translation, DetectedVerse } from '../types';
@@ -33,19 +38,23 @@ type EditorRouteParams = {
   NoteEditor: { noteId: string | null };
 };
 
-export function NoteEditorScreen() {
+// Inner editor component - only rendered after content is loaded
+function NoteEditor({
+  noteId,
+  initialTitle,
+  initialContent,
+}: {
+  noteId: string | null;
+  initialTitle: string;
+  initialContent: string;
+}) {
   const navigation = useNavigation();
-  const route = useRoute<RouteProp<EditorRouteParams, 'NoteEditor'>>();
-  const noteId = route.params?.noteId ?? null;
-
-  const { colors } = useTheme();
-  const { createNote, updateNote, getNote, deleteNote } = useNotes();
+  const { colors, actualTheme } = useTheme();
+  const { createNote, updateNote, deleteNote, translation } = useNotesContext();
   const insets = useSafeAreaInsets();
 
   const [id, setId] = useState<string | null>(noteId);
-  const [title, setTitle] = useState('');
-  const [initialContent, setInitialContent] = useState('');
-  const [loaded, setLoaded] = useState(false);
+  const [title, setTitle] = useState(initialTitle);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   // Verse bottom sheet state
@@ -53,144 +62,371 @@ export function NoteEditorScreen() {
   const [selectedVerseRef, setSelectedVerseRef] = useState<string>('');
   const [selectedVerseRaw, setSelectedVerseRaw] = useState<string>('');
   const [fetchedVerseText, setFetchedVerseText] = useState<string>('');
-  const [sheetTranslation, setSheetTranslation] = useState<Translation>('KJV');
+  const [sheetTranslation, setSheetTranslation] = useState<Translation>(translation);
   const [isLoadingVerse, setIsLoadingVerse] = useState(false);
+
+  // Detected verses for display
+  const [detectedVerses, setDetectedVerses] = useState<DetectedVerse[]>([]);
+
+  // Track already-highlighted verse references to avoid re-processing
+  const highlightedRefs = useRef<Set<string>>(new Set());
+
+  // Toolbar formatting state
+  const [isBoldActive, setIsBoldActive] = useState(false);
+  const [isItalicActive, setIsItalicActive] = useState(false);
+  const [isUnderlineActive, setIsUnderlineActive] = useState(false);
+  const [isOrderedListActive, setIsOrderedListActive] = useState(false);
+  const [isBulletListActive, setIsBulletListActive] = useState(false);
 
   const fetchedRefs = useRef<Set<string>>(new Set());
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const verseDetectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const titleInputRef = useRef<TextInput>(null);
-  const richText = useRef<RichEditor>(null);
-  const scrollRef = useRef<ScrollView>(null);
-  const translationRef = useRef<Translation>('KJV');
-  const contentRef = useRef<string>('');
-  const highlightedVerses = useRef<Set<string>>(new Set());
+  const translationRef = useRef<Translation>(translation);
+  const contentRef = useRef<string>(initialContent);
+  const cssInjected = useRef(false);
 
   // Save indicator
   const [showSaved, setShowSaved] = useState(false);
   const savedOpacity = useRef(new Animated.Value(0)).current;
 
+  // Editor ready state for fade-in (prevents white flash)
+  const [editorReady, setEditorReady] = useState(false);
+  const editorOpacity = useRef(new Animated.Value(0)).current;
+
   // Menu state
   const [moreMenuVisible, setMoreMenuVisible] = useState(false);
 
-  // Active formatting states
-  const [isBold, setIsBold] = useState(false);
-  const [isItalic, setIsItalic] = useState(false);
-  const [isUnderline, setIsUnderline] = useState(false);
-  const [isOrderedList, setIsOrderedList] = useState(false);
-  const [isBulletList, setIsBulletList] = useState(false);
-
-  // Animated toolbar position
+  // Toolbar position animation
   const toolbarPosition = useRef(new Animated.Value(0)).current;
 
-  // Check formatting state from the actual editor
-  const checkFormattingState = useCallback(() => {
-    if (!richText.current) return;
+  // Initialize the editor with the actual initial content
+  const editor = useEditorBridge({
+    autofocus: false,
+    avoidIosKeyboard: true,
+    initialContent: initialContent,
+    bridgeExtensions: [
+      ...TenTapStartKit,
+      PlaceholderBridge.configureExtension({ placeholder: 'Start writing...' }),
+    ],
+  });
 
-    richText.current.commandDOM(`
-      (function() {
-        try {
-          var states = {
-            bold: document.queryCommandState('bold'),
-            italic: document.queryCommandState('italic'),
-            underline: document.queryCommandState('underline'),
-            orderedList: document.queryCommandState('insertOrderedList'),
-            bulletList: document.queryCommandState('insertUnorderedList')
-          };
-          window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'formatState', data: states }));
-        } catch(e) {}
-      })();
-    `);
+  // Track content changes with debouncing
+  const content = useEditorContent(editor, { type: 'html', debounceInterval: 300 });
+
+  // Build CSS for theming (includes verse highlighting and bottom padding for toolbar)
+  const buildThemeCSS = useCallback((theme: 'light' | 'dark') => {
+    const bgColor = theme === 'dark' ? '#1C1C1E' : '#FAF9F6';
+    const textColor = theme === 'dark' ? '#FFFFFF' : '#1C1C1E';
+    const placeholderColor = theme === 'dark' ? '#8E8E93' : '#8E8E93';
+
+    return `
+      body {
+        background-color: ${bgColor} !important;
+        color: ${textColor} !important;
+        font-size: 16px !important;
+        line-height: 1.6 !important;
+        padding: 12px 16px 80px 16px !important;
+        margin: 0 !important;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+      }
+      .ProseMirror {
+        background-color: ${bgColor} !important;
+        color: ${textColor} !important;
+        min-height: 100% !important;
+        outline: none !important;
+        padding-bottom: 80px !important;
+      }
+      .ProseMirror p.is-editor-empty:first-child::before {
+        color: ${placeholderColor} !important;
+      }
+      .ProseMirror-focused {
+        outline: none !important;
+      }
+      em {
+        font-style: italic;
+      }
+      strong {
+        font-weight: bold;
+      }
+      ul, ol {
+        padding-left: 24px;
+      }
+      .verse-ref {
+        color: #C9A86C !important;
+        background-color: rgba(201, 168, 108, 0.15) !important;
+        border-radius: 3px;
+        padding: 1px 3px;
+        cursor: pointer;
+        -webkit-tap-highlight-color: rgba(201, 168, 108, 0.3);
+      }
+    `;
   }, []);
 
-  // Highlight detected verses in the editor content
-  const highlightVersesInEditor = useCallback((detectedVerses: DetectedVerse[]) => {
-    if (!richText.current || detectedVerses.length === 0) return;
+  // Inject CSS for theming when editor is ready
+  useEffect(() => {
+    if (editor && !cssInjected.current) {
+      const css = buildThemeCSS(actualTheme);
 
-    // Build the highlighting script
-    const versesToHighlight = detectedVerses
-      .filter(dv => !highlightedVerses.current.has(dv.raw))
-      .map(dv => ({
-        raw: dv.raw,
-        ref: dv.fullReference
-      }));
+      // Delay injection to ensure editor is ready, then fade in
+      setTimeout(() => {
+        editor.injectCSS(css, 'custom-theme');
+        cssInjected.current = true;
+        setEditorReady(true);
+        Animated.timing(editorOpacity, {
+          toValue: 1,
+          duration: 150,
+          useNativeDriver: true,
+        }).start();
+      }, 50);
+    }
+  }, [editor, actualTheme, buildThemeCSS, editorOpacity]);
 
-    if (versesToHighlight.length === 0) return;
+  // Re-inject CSS when theme changes
+  useEffect(() => {
+    if (editor && cssInjected.current) {
+      const css = buildThemeCSS(actualTheme);
+      editor.injectCSS(css, 'custom-theme');
+    }
+  }, [actualTheme, editor, buildThemeCSS]);
 
-    const script = `
+  // Function to highlight verses in HTML content
+  const highlightVersesInContent = useCallback((html: string, verses: DetectedVerse[]): string => {
+    let result = html;
+
+    verses.forEach(verse => {
+      // Only highlight if not already highlighted
+      if (!result.includes(`data-verse="${verse.fullReference}"`)) {
+        // Escape special regex characters in the raw verse text
+        const escaped = verse.raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        // Create regex to find the raw verse text, avoiding already-wrapped spans and inside tags
+        const regex = new RegExp(`(?<![\\w-])(?<!data-verse=")\\b(${escaped})\\b(?![^<]*>)`, 'gi');
+
+        result = result.replace(regex,
+          `<span class="verse-ref" data-verse="${verse.fullReference}" data-raw="${verse.raw}">$1</span>`
+        );
+      }
+    });
+
+    return result;
+  }, []);
+
+  // Apply highlighting when NEW verses are detected
+  useEffect(() => {
+    if (!editor || !editorReady || detectedVerses.length === 0) return;
+
+    const newVerses = detectedVerses.filter(v => !highlightedRefs.current.has(v.fullReference));
+    if (newVerses.length === 0) return;
+
+    // Mark as highlighted before async operation
+    newVerses.forEach(v => highlightedRefs.current.add(v.fullReference));
+
+    // Get current HTML and apply highlighting
+    editor.getHTML().then(html => {
+      const highlighted = highlightVersesInContent(html, newVerses);
+      if (highlighted !== html) {
+        editor.setContent(highlighted);
+      }
+    });
+  }, [detectedVerses, editor, editorReady, highlightVersesInContent]);
+
+  // Inject click handler for verse taps
+  useEffect(() => {
+    if (!editor || !editorReady) return;
+
+    const js = `
       (function() {
-        try {
-          var versesToFind = ${JSON.stringify(versesToHighlight)};
-          var modified = false;
+        if (window.__verseTapHandler) return;
+        window.__verseTapHandler = true;
 
-          // Walk through text nodes to find and highlight verses
-          function highlightInNode(node) {
-            if (node.nodeType === Node.TEXT_NODE) {
-              var text = node.textContent;
-              for (var i = 0; i < versesToFind.length; i++) {
-                var verse = versesToFind[i];
-                var idx = text.toLowerCase().indexOf(verse.raw.toLowerCase());
-                if (idx !== -1) {
-                  // Found the verse reference - split and wrap
-                  var before = text.substring(0, idx);
-                  var match = text.substring(idx, idx + verse.raw.length);
-                  var after = text.substring(idx + verse.raw.length);
-
-                  var span = document.createElement('span');
-                  span.className = 'verse-ref';
-                  span.setAttribute('data-verse', verse.ref);
-                  span.setAttribute('data-raw', verse.raw);
-                  span.textContent = match;
-
-                  var parent = node.parentNode;
-                  if (parent && parent.className !== 'verse-ref') {
-                    var frag = document.createDocumentFragment();
-                    if (before) frag.appendChild(document.createTextNode(before));
-                    frag.appendChild(span);
-                    if (after) frag.appendChild(document.createTextNode(after));
-                    parent.replaceChild(frag, node);
-                    modified = true;
-                    return true; // Node was modified
-                  }
-                }
+        document.addEventListener('click', function(e) {
+          var el = e.target;
+          while (el && el !== document.body) {
+            if (el.classList && el.classList.contains('verse-ref')) {
+              var ref = el.getAttribute('data-verse');
+              var raw = el.getAttribute('data-raw');
+              if (ref) {
+                e.preventDefault();
+                e.stopPropagation();
+                window.ReactNativeWebView.postMessage(JSON.stringify({
+                  type: 'verse-tap',
+                  payload: { ref: ref, raw: raw || ref }
+                }));
               }
-            } else if (node.nodeType === Node.ELEMENT_NODE && node.className !== 'verse-ref' && node.tagName !== 'EM') {
-              // Recurse into child nodes (skip already highlighted spans and em tags)
-              var children = Array.from(node.childNodes);
-              for (var j = 0; j < children.length; j++) {
-                if (highlightInNode(children[j])) {
-                  // Re-get children after modification
-                  children = Array.from(node.childNodes);
-                }
-              }
+              return;
             }
-            return false;
+            el = el.parentElement;
           }
-
-          highlightInNode(document.body);
-
-          if (modified) {
-            // Restore cursor to end
-            var range = document.createRange();
-            var sel = window.getSelection();
-            range.selectNodeContents(document.body);
-            range.collapse(false);
-            sel.removeAllRanges();
-            sel.addRange(range);
-          }
-        } catch(e) {
-          console.log('Highlight error:', e);
-        }
+        }, true);
       })();
+      true;
     `;
 
-    richText.current.commandDOM(script);
+    setTimeout(() => editor.injectJS(js), 300);
+  }, [editor, editorReady]);
 
-    // Track highlighted verses by their raw text
-    versesToHighlight.forEach(v => highlightedVerses.current.add(v.raw));
-  }, []);
+  // Subscribe to editor state changes for toolbar state
+  useEffect(() => {
+    if (editor && editorReady) {
+      const updateToolbarState = () => {
+        try {
+          const state = editor.getEditorState();
+          // Access the state properties from bridge extensions
+          setIsBoldActive((state as any).isBoldActive ?? false);
+          setIsItalicActive((state as any).isItalicActive ?? false);
+          setIsUnderlineActive((state as any).isUnderlineActive ?? false);
+          setIsOrderedListActive((state as any).isOrderedListActive ?? false);
+          setIsBulletListActive((state as any).isBulletListActive ?? false);
+        } catch {
+          // Ignore errors during state check
+        }
+      };
 
-  // Handle verse tap from editor
+      // Check immediately
+      updateToolbarState();
+
+      // Subscribe to state updates
+      const unsubscribe = editor._subscribeToEditorStateUpdate(updateToolbarState);
+
+      return () => {
+        unsubscribe();
+      };
+    }
+  }, [editor, editorReady]);
+
+  const flashSaved = useCallback(() => {
+    setShowSaved(true);
+    Animated.sequence([
+      Animated.timing(savedOpacity, {
+        toValue: 1,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+      Animated.delay(1000),
+      Animated.timing(savedOpacity, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+    ]).start(() => setShowSaved(false));
+  }, [savedOpacity]);
+
+  // Sync with context translation when it changes
+  useEffect(() => {
+    setSheetTranslation(translation);
+    translationRef.current = translation;
+  }, [translation]);
+
+  // Focus title for new notes
+  useEffect(() => {
+    if (!noteId) {
+      setTimeout(() => titleInputRef.current?.focus(), 100);
+    }
+  }, [noteId]);
+
+  // Toolbar position constants
+  const TOOLBAR_HEIGHT = 56;
+  const TOOLBAR_MARGIN = 12;
+
+  // Initialize toolbar position
+  useEffect(() => {
+    toolbarPosition.setValue(insets.bottom + TOOLBAR_MARGIN);
+  }, [insets.bottom, toolbarPosition]);
+
+  // Keyboard handling for toolbar
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const onKeyboardShow = (e: KeyboardEvent) => {
+      const height = e.endCoordinates.height;
+      setKeyboardHeight(height);
+      Animated.timing(toolbarPosition, {
+        toValue: height + TOOLBAR_MARGIN,
+        duration: Platform.OS === 'ios' ? e.duration || 250 : 150,
+        useNativeDriver: false,
+      }).start();
+    };
+
+    const onKeyboardHide = (e: KeyboardEvent) => {
+      setKeyboardHeight(0);
+      Animated.timing(toolbarPosition, {
+        toValue: insets.bottom + TOOLBAR_MARGIN,
+        duration: Platform.OS === 'ios' ? e.duration || 250 : 150,
+        useNativeDriver: false,
+      }).start();
+    };
+
+    const showSub = Keyboard.addListener(showEvent, onKeyboardShow);
+    const hideSub = Keyboard.addListener(hideEvent, onKeyboardHide);
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [toolbarPosition, insets.bottom]);
+
+  // Helper to strip HTML tags
+  const stripHtml = (html: string): string => {
+    return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  };
+
+  // Schedule save with debouncing
+  const scheduleSave = useCallback(
+    (newTitle: string, newContent: string, newPlainText: string, verseRefs: string[]) => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(async () => {
+        let currentId = id;
+        if (!currentId) {
+          const note = await createNote();
+          currentId = note.id;
+          setId(currentId);
+        }
+        await updateNote(currentId, {
+          title: newTitle,
+          content: newContent,
+          plainText: newPlainText,
+          verses: verseRefs,
+        });
+        flashSaved();
+      }, 1000);
+    },
+    [id, createNote, updateNote, flashSaved],
+  );
+
+  // Handle content changes from editor
+  useEffect(() => {
+    if (content === undefined) return;
+
+    contentRef.current = content;
+    const plainText = stripHtml(content);
+    scheduleSave(title, content, plainText, Array.from(fetchedRefs.current));
+
+    // Detect verses with debouncing
+    if (verseDetectTimer.current) clearTimeout(verseDetectTimer.current);
+    verseDetectTimer.current = setTimeout(() => {
+      const detected = detectVerses(plainText);
+
+      // Filter out incomplete verses (user still typing)
+      const filtered = detected.filter((dv) => {
+        const idx = plainText.toLowerCase().indexOf(dv.raw.toLowerCase());
+        if (idx === -1) return true;
+        const charAfter = plainText[idx + dv.raw.length];
+        return !charAfter || !/\d/.test(charAfter);
+      });
+
+      // Update detected verses state for the floating indicator
+      setDetectedVerses(filtered);
+    }, 800);
+  }, [content, title, scheduleSave]);
+
+  const handleTitleChange = (text: string) => {
+    setTitle(text);
+    const plainText = stripHtml(contentRef.current);
+    scheduleSave(text, contentRef.current, plainText, Array.from(fetchedRefs.current));
+  };
+
+  // Handle verse tap (called when user taps a verse reference)
   const handleVerseTap = useCallback(async (verseRef: string, rawText: string) => {
     setSelectedVerseRef(verseRef);
     setSelectedVerseRaw(rawText);
@@ -230,57 +466,22 @@ export function NoteEditorScreen() {
     }
   }, [selectedVerseRef, selectedVerseRaw]);
 
-  // Insert verse from bottom sheet
-  const handleSheetInsert = useCallback(() => {
-    if (!fetchedVerseText || !selectedVerseRef || !selectedVerseRaw) return;
+  // Insert verse from bottom sheet at cursor
+  const handleSheetInsert = useCallback(async () => {
+    if (!fetchedVerseText || !selectedVerseRef) return;
 
-    // Escape the verse text for safe insertion
-    const escapedText = fetchedVerseText
-      .replace(/\\/g, '\\\\')
-      .replace(/"/g, '\\"')
-      .replace(/'/g, "\\'")
-      .replace(/\n/g, ' ')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+    // Format: italic verse text followed by reference
+    const formattedVerse = `<p><em>"${fetchedVerseText}"</em> — ${selectedVerseRef} (${sheetTranslation})</p>`;
 
-    // Escape the raw text for use in selector
-    const escapedRaw = selectedVerseRaw.replace(/"/g, '\\"').replace(/'/g, "\\'");
-
-    // Simple inline format: <em>"Verse text"</em> — Reference (Translation)
-    const formattedVerse = `<em>"${escapedText}"</em> — ${selectedVerseRef} (${sheetTranslation}) `;
-
-    // Select the span and replace it using execCommand for proper undo support
-    const script = `
-      (function() {
-        try {
-          var span = document.querySelector('span.verse-ref[data-raw="${escapedRaw}"]');
-          if (span) {
-            // Select the span content
-            var range = document.createRange();
-            range.selectNode(span);
-            var sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(range);
-
-            // Delete and insert in one action for undo support
-            document.execCommand('insertHTML', false, '${formattedVerse.replace(/'/g, "\\'")}');
-          }
-        } catch(e) {
-          console.log('Insert error:', e);
-        }
-      })();
-    `;
-
-    richText.current?.commandDOM(script);
-
-    // Remove from highlighted set so the same raw text can be highlighted again if typed later
-    highlightedVerses.current.delete(selectedVerseRaw);
+    // Get current content and append the verse
+    const currentContent = await editor.getHTML();
+    editor.setContent(currentContent + formattedVerse);
 
     setVerseSheetVisible(false);
     setSelectedVerseRef('');
     setSelectedVerseRaw('');
     setFetchedVerseText('');
-  }, [fetchedVerseText, selectedVerseRef, selectedVerseRaw, sheetTranslation]);
+  }, [fetchedVerseText, selectedVerseRef, sheetTranslation, editor]);
 
   // Close bottom sheet
   const handleSheetClose = useCallback(() => {
@@ -290,270 +491,23 @@ export function NoteEditorScreen() {
     setFetchedVerseText('');
   }, []);
 
-  // Set up editor listeners including verse tap detection and auto-list
-  const setupEditorListeners = useCallback(() => {
-    if (!richText.current) return;
+  // Handle WebView messages for verse taps
+  const handleWebViewMessage = useCallback((event: any) => {
+    try {
+      const data = event.nativeEvent?.data;
+      if (typeof data !== 'string') return;
 
-    richText.current.commandDOM(`
-      (function() {
-        if (window._editorListenersV2) return;
-        window._editorListenersV2 = true;
-
-        // Format state reporting
-        function reportFormattingState() {
-          try {
-            var states = {
-              bold: document.queryCommandState('bold'),
-              italic: document.queryCommandState('italic'),
-              underline: document.queryCommandState('underline'),
-              orderedList: document.queryCommandState('insertOrderedList'),
-              bulletList: document.queryCommandState('insertUnorderedList')
-            };
-            window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'formatState', data: states }));
-          } catch(e) {}
+      const message = JSON.parse(data);
+      if (message.type === 'verse-tap' && message.payload) {
+        const { ref, raw } = message.payload;
+        if (ref) {
+          handleVerseTap(ref, raw || ref);
         }
-
-        document.addEventListener('selectionchange', reportFormattingState);
-        document.addEventListener('keyup', reportFormattingState);
-
-        // Auto-list detection: convert "1. ", "- ", "* " at start of line to lists
-        // Trigger on space key after "1." or "-" or "*"
-        document.addEventListener('keyup', function(e) {
-          if (e.key !== ' ' && e.keyCode !== 32) return;
-
-          try {
-            // Don't trigger if already in a list
-            if (document.queryCommandState('insertOrderedList') || document.queryCommandState('insertUnorderedList')) {
-              return;
-            }
-
-            var selection = window.getSelection();
-            if (!selection.rangeCount) return;
-
-            var range = selection.getRangeAt(0);
-            var node = range.startContainer;
-            if (!node) return;
-
-            // Get text content - handle both text nodes and elements
-            var text = '';
-            if (node.nodeType === Node.TEXT_NODE) {
-              text = node.textContent || '';
-            } else if (node.nodeType === Node.ELEMENT_NODE) {
-              text = node.innerText || node.textContent || '';
-            }
-
-            // Check for "1. " - ordered list
-            if (text === '1. ' || text === '1.  ') {
-              document.execCommand('selectAll', false, null);
-              document.execCommand('delete', false, null);
-              document.execCommand('insertOrderedList', false, null);
-              reportFormattingState();
-              return;
-            }
-
-            // Check for "- " or "* " - bullet list
-            if (text === '- ' || text === '-  ' || text === '* ' || text === '*  ') {
-              document.execCommand('selectAll', false, null);
-              document.execCommand('delete', false, null);
-              document.execCommand('insertUnorderedList', false, null);
-              reportFormattingState();
-              return;
-            }
-          } catch(err) {
-            // Silently ignore errors
-          }
-        });
-
-        // Verse tap detection
-        document.addEventListener('click', function(e) {
-          var target = e.target;
-          if (target.classList && target.classList.contains('verse-ref')) {
-            e.preventDefault();
-            e.stopPropagation();
-            var verseRef = target.getAttribute('data-verse');
-            var rawText = target.getAttribute('data-raw') || target.textContent;
-            window.ReactNativeWebView.postMessage(JSON.stringify({
-              type: 'verseTap',
-              verse: verseRef,
-              raw: rawText
-            }));
-          }
-        }, true);
-      })();
-    `);
-  }, []);
-
-  // Handle messages from the editor
-  const handleEditorMessage = useCallback((message: { type: string; id?: string; data?: string }) => {
-    // Try to parse as JSON first
-    let parsed = message;
-    if (typeof message.data === 'string') {
-      try {
-        parsed = JSON.parse(message.data);
-      } catch {
-        // Not JSON, use as-is
       }
-    }
-
-    if (parsed.type === 'formatState') {
-      try {
-        const data = typeof parsed.data === 'string' ? JSON.parse(parsed.data) : parsed.data;
-        if (data) {
-          setIsBold(!!data.bold);
-          setIsItalic(!!data.italic);
-          setIsUnderline(!!data.underline);
-          setIsOrderedList(!!data.orderedList);
-          setIsBulletList(!!data.bulletList);
-        }
-      } catch {
-        // Failed to parse
-      }
-    } else if (parsed.type === 'verseTap') {
-      const verse = (parsed as any).verse;
-      const raw = (parsed as any).raw || verse;
-      if (verse) {
-        handleVerseTap(verse, raw);
-      }
+    } catch {
+      // Ignore parse errors for other messages
     }
   }, [handleVerseTap]);
-
-  const flashSaved = useCallback(() => {
-    setShowSaved(true);
-    Animated.sequence([
-      Animated.timing(savedOpacity, {
-        toValue: 1,
-        duration: 200,
-        useNativeDriver: true,
-      }),
-      Animated.delay(1000),
-      Animated.timing(savedOpacity, {
-        toValue: 0,
-        duration: 300,
-        useNativeDriver: true,
-      }),
-    ]).start(() => setShowSaved(false));
-  }, [savedOpacity]);
-
-  useEffect(() => {
-    AsyncStorage.getItem('sermonotes_translation').then((saved) => {
-      if (saved === 'KJV' || saved === 'WEB' || saved === 'ASV') {
-        setSheetTranslation(saved);
-        translationRef.current = saved;
-      }
-    });
-  }, []);
-
-  const TOOLBAR_FLOAT_OFFSET = 12;
-
-  useEffect(() => {
-    if (keyboardHeight === 0) {
-      toolbarPosition.setValue(insets.bottom + TOOLBAR_FLOAT_OFFSET);
-    }
-  }, [insets.bottom, keyboardHeight, toolbarPosition]);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const onKeyboardShow = (e: KeyboardEvent) => {
-      const height = e.endCoordinates.height;
-      setKeyboardHeight(height);
-      Animated.timing(toolbarPosition, {
-        toValue: height + TOOLBAR_FLOAT_OFFSET,
-        duration: Platform.OS === 'ios' ? e.duration || 250 : 150,
-        useNativeDriver: false,
-      }).start();
-    };
-
-    const onKeyboardHide = (e: KeyboardEvent) => {
-      setKeyboardHeight(0);
-      Animated.timing(toolbarPosition, {
-        toValue: insets.bottom + TOOLBAR_FLOAT_OFFSET,
-        duration: Platform.OS === 'ios' ? e.duration || 250 : 150,
-        useNativeDriver: false,
-      }).start();
-    };
-
-    const showSub = Keyboard.addListener(showEvent, onKeyboardShow);
-    const hideSub = Keyboard.addListener(hideEvent, onKeyboardHide);
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, [toolbarPosition, insets.bottom]);
-
-  useEffect(() => {
-    if (noteId) {
-      getNote(noteId).then((note) => {
-        if (note) {
-          setTitle(note.title);
-          setInitialContent(note.content);
-          contentRef.current = note.content;
-        }
-        setLoaded(true);
-      });
-    } else {
-      setLoaded(true);
-      setTimeout(() => titleInputRef.current?.focus(), 100);
-    }
-  }, [noteId, getNote]);
-
-  const scheduleSave = useCallback(
-    (newTitle: string, newContent: string, verseRefs: string[]) => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      saveTimer.current = setTimeout(async () => {
-        let currentId = id;
-        if (!currentId) {
-          const note = await createNote();
-          currentId = note.id;
-          setId(currentId);
-        }
-        await updateNote(currentId, {
-          title: newTitle,
-          content: newContent,
-          verses: verseRefs,
-        });
-        flashSaved();
-      }, 1000);
-    },
-    [id, createNote, updateNote, flashSaved],
-  );
-
-  const handleTitleChange = (text: string) => {
-    setTitle(text);
-    scheduleSave(text, contentRef.current, Array.from(fetchedRefs.current));
-  };
-
-  const handleContentChange = useCallback(
-    (html: string) => {
-      contentRef.current = html;
-      scheduleSave(title, html, Array.from(fetchedRefs.current));
-
-      // Check formatting state whenever content changes
-      checkFormattingState();
-
-      const plainText = html.replace(/<[^>]*>/g, ' ');
-
-      if (verseDetectTimer.current) clearTimeout(verseDetectTimer.current);
-      verseDetectTimer.current = setTimeout(() => {
-        const detected = detectVerses(plainText);
-
-        // Filter out incomplete verses (being typed)
-        const filtered = detected.filter((dv) => {
-          const idx = plainText.toLowerCase().indexOf(dv.raw.toLowerCase());
-          if (idx === -1) return true;
-          const charAfter = plainText[idx + dv.raw.length];
-          return !charAfter || !/\d/.test(charAfter);
-        });
-
-        if (filtered.length > 0) {
-          highlightVersesInEditor(filtered);
-        }
-      }, 800);
-    },
-    [title, scheduleSave, checkFormattingState, highlightVersesInEditor]
-  );
 
   const handleDelete = async () => {
     if (id) {
@@ -563,8 +517,8 @@ export function NoteEditorScreen() {
   };
 
   const handleUndo = useCallback(() => {
-    richText.current?.commandDOM('document.execCommand("undo", false, null)');
-  }, []);
+    editor.undo();
+  }, [editor]);
 
   const handleSave = useCallback(() => {
     Keyboard.dismiss();
@@ -572,7 +526,7 @@ export function NoteEditorScreen() {
   }, [navigation]);
 
   const handleShare = useCallback(async () => {
-    const plainText = contentRef.current.replace(/<[^>]*>/g, ' ').trim();
+    const plainText = stripHtml(contentRef.current);
     const shareContent = title ? `${title}\n\n${plainText}` : plainText;
     try {
       await Share.share({
@@ -588,340 +542,336 @@ export function NoteEditorScreen() {
     setMoreMenuVisible(true);
   }, []);
 
+  // Handle title submit - focus the editor
+  const handleTitleSubmit = useCallback(() => {
+    editor.focus();
+  }, [editor]);
+
   // Toolbar formatting handlers
   const handleBold = useCallback(() => {
-    richText.current?.commandDOM('document.execCommand("bold", false, null)');
-    setTimeout(checkFormattingState, 50);
-  }, [checkFormattingState]);
+    editor.toggleBold();
+  }, [editor]);
 
   const handleItalic = useCallback(() => {
-    richText.current?.commandDOM('document.execCommand("italic", false, null)');
-    setTimeout(checkFormattingState, 50);
-  }, [checkFormattingState]);
+    editor.toggleItalic();
+  }, [editor]);
 
   const handleUnderline = useCallback(() => {
-    richText.current?.commandDOM('document.execCommand("underline", false, null)');
-    setTimeout(checkFormattingState, 50);
-  }, [checkFormattingState]);
+    editor.toggleUnderline();
+  }, [editor]);
 
   const handleOrderedList = useCallback(() => {
-    richText.current?.commandDOM('document.execCommand("insertOrderedList", false, null)');
-    setTimeout(checkFormattingState, 50);
-  }, [checkFormattingState]);
+    editor.toggleOrderedList();
+  }, [editor]);
 
   const handleBulletList = useCallback(() => {
-    richText.current?.commandDOM('document.execCommand("insertUnorderedList", false, null)');
-    setTimeout(checkFormattingState, 50);
-  }, [checkFormattingState]);
+    editor.toggleBulletList();
+  }, [editor]);
 
-  const handleDashedList = useCallback(() => {
-    richText.current?.commandDOM('document.execCommand("insertUnorderedList", false, null)');
-    setTimeout(checkFormattingState, 50);
-  }, [checkFormattingState]);
-
-  if (!loaded) return null;
-
-  const toolbarBottom = keyboardHeight > 0 ? keyboardHeight + TOOLBAR_FLOAT_OFFSET : insets.bottom + TOOLBAR_FLOAT_OFFSET;
-  const toolbarHeight = 56;
+  // Get the background color for the editor container (prevents white flash)
+  const editorBgColor = actualTheme === 'dark' ? '#1C1C1E' : '#FAF9F6';
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={styles.flex}>
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={styles.backButton}
-            hitSlop={8}
-          >
-            <Text style={styles.backChevron}>{'<'}</Text>
-          </TouchableOpacity>
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          hitSlop={8}
+        >
+          <Text style={styles.backChevron}>{'<'}</Text>
+        </TouchableOpacity>
 
-          <View style={styles.headerSpacer}>
-            {showSaved && (
-              <Animated.Text
-                style={[styles.savedText, { opacity: savedOpacity }]}
-              >
-                Saved
-              </Animated.Text>
-            )}
-          </View>
-
-          <TouchableOpacity
-            onPress={handleUndo}
-            style={styles.undoButton}
-            hitSlop={8}
-          >
-            <Text style={styles.undoIcon}>↺</Text>
-          </TouchableOpacity>
-
-          <View style={styles.actionsPill}>
-            <TouchableOpacity
-              onPress={handleShare}
-              style={styles.pillButton}
-              hitSlop={8}
+        <View style={styles.headerSpacer}>
+          {showSaved && (
+            <Animated.Text
+              style={[styles.savedText, { opacity: savedOpacity }]}
             >
-              <Text style={styles.shareIcon}>↑</Text>
-            </TouchableOpacity>
-            <View style={styles.pillDivider} />
-            <TouchableOpacity
-              onPress={handleMoreOptions}
-              style={styles.pillButton}
-              hitSlop={8}
-            >
-              <Text style={styles.dotsIcon}>•••</Text>
-            </TouchableOpacity>
-          </View>
+              Saved
+            </Animated.Text>
+          )}
+        </View>
 
+        <TouchableOpacity
+          onPress={handleUndo}
+          style={styles.undoButton}
+          hitSlop={8}
+        >
+          <Text style={styles.undoIcon}>↺</Text>
+        </TouchableOpacity>
+
+        <View style={styles.actionsPill}>
           <TouchableOpacity
-            onPress={handleSave}
-            style={styles.saveButton}
+            onPress={handleShare}
+            style={styles.pillButton}
             hitSlop={8}
           >
-            <Text style={styles.saveCheckmark}>✓</Text>
+            <Text style={styles.shareIcon}>↑</Text>
+          </TouchableOpacity>
+          <View style={styles.pillDivider} />
+          <TouchableOpacity
+            onPress={handleMoreOptions}
+            style={styles.pillButton}
+            hitSlop={8}
+          >
+            <Text style={styles.dotsIcon}>•••</Text>
           </TouchableOpacity>
         </View>
 
-        {/* More options dropdown menu */}
-        <Modal
-          visible={moreMenuVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setMoreMenuVisible(false)}
+        <TouchableOpacity
+          onPress={handleSave}
+          style={styles.saveButton}
+          hitSlop={8}
         >
-          <Pressable
-            style={styles.menuOverlay}
-            onPress={() => setMoreMenuVisible(false)}
-          >
-            <View style={styles.menuDropdown}>
+          <Text style={styles.saveCheckmark}>✓</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* More options dropdown menu */}
+      <Modal
+        visible={moreMenuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMoreMenuVisible(false)}
+      >
+        <Pressable
+          style={styles.menuOverlay}
+          onPress={() => setMoreMenuVisible(false)}
+        >
+          <View style={styles.menuDropdown}>
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                setMoreMenuVisible(false);
+              }}
+            >
+              <Text style={styles.menuIcon}>🔍</Text>
+              <Text style={styles.menuText}>Find in Note</Text>
+            </TouchableOpacity>
+
+            {id && (
               <TouchableOpacity
                 style={styles.menuItem}
                 onPress={() => {
                   setMoreMenuVisible(false);
+                  handleDelete();
                 }}
               >
-                <Text style={styles.menuIcon}>🔍</Text>
-                <Text style={styles.menuText}>Find in Note</Text>
+                <Text style={styles.menuIcon}>🗑</Text>
+                <Text style={[styles.menuText, { color: '#FF3B30' }]}>Delete Note</Text>
               </TouchableOpacity>
-
-              {id && (
-                <TouchableOpacity
-                  style={styles.menuItem}
-                  onPress={() => {
-                    setMoreMenuVisible(false);
-                    handleDelete();
-                  }}
-                >
-                  <Text style={styles.menuIcon}>🗑</Text>
-                  <Text style={[styles.menuText, { color: '#FF3B30' }]}>Delete Note</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </Pressable>
-        </Modal>
-
-        {/* Verse Bottom Sheet */}
-        <Modal
-          visible={verseSheetVisible}
-          transparent
-          animationType="slide"
-          onRequestClose={handleSheetClose}
-        >
-          <Pressable style={styles.sheetOverlay} onPress={handleSheetClose}>
-            <Pressable style={styles.sheetContainer} onPress={() => {}}>
-              {/* Handle bar */}
-              <View style={styles.sheetHandle} />
-
-              {/* Header */}
-              <Text style={styles.sheetTitle}>{selectedVerseRef}</Text>
-
-              {/* Translation picker */}
-              <View style={styles.translationPicker}>
-                {(['KJV', 'WEB', 'ASV'] as Translation[]).map((trans) => (
-                  <TouchableOpacity
-                    key={trans}
-                    style={[
-                      styles.translationOption,
-                      sheetTranslation === trans && styles.translationOptionActive,
-                    ]}
-                    onPress={() => handleSheetTranslationChange(trans)}
-                  >
-                    <Text
-                      style={[
-                        styles.translationText,
-                        sheetTranslation === trans && styles.translationTextActive,
-                      ]}
-                    >
-                      {trans}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              {/* Verse text */}
-              <ScrollView style={styles.verseTextContainer}>
-                {isLoadingVerse ? (
-                  <Text style={styles.verseTextLoading}>Loading...</Text>
-                ) : (
-                  <Text style={styles.verseText}>"{fetchedVerseText}"</Text>
-                )}
-              </ScrollView>
-
-              {/* Actions */}
-              <View style={styles.sheetActions}>
-                <TouchableOpacity style={styles.cancelButton} onPress={handleSheetClose}>
-                  <Text style={styles.cancelButtonText}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.insertButton, !fetchedVerseText && styles.insertButtonDisabled]}
-                  onPress={handleSheetInsert}
-                  disabled={!fetchedVerseText || isLoadingVerse}
-                >
-                  <Text style={styles.insertButtonText}>Insert Verse</Text>
-                </TouchableOpacity>
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-
-        {/* Title Input */}
-        <View style={styles.titleContainer}>
-          <TextInput
-            ref={titleInputRef}
-            style={[styles.titleInput, { color: colors.textPrimary }]}
-            placeholder="Note title..."
-            placeholderTextColor={colors.textSecondary}
-            value={title}
-            onChangeText={handleTitleChange}
-            returnKeyType="next"
-            onSubmitEditing={() => richText.current?.focusContentEditor()}
-          />
-        </View>
-
-        {/* Rich Text Editor */}
-        <ScrollView
-          ref={scrollRef}
-          style={[styles.editorScroll, { marginBottom: toolbarBottom + toolbarHeight }]}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          nestedScrollEnabled
-          showsVerticalScrollIndicator={true}
-        >
-          <RichEditor
-            ref={richText}
-            initialContentHTML={initialContent}
-            onChange={handleContentChange}
-            placeholder="Start writing..."
-            autoCapitalize="sentences"
-            scrollEnabled={true}
-            useContainer={true}
-            onCursorPosition={(scrollY) => {
-              scrollRef.current?.scrollTo({ y: scrollY - 100, animated: true });
-              checkFormattingState();
-            }}
-            onMessage={handleEditorMessage}
-            editorInitializedCallback={setupEditorListeners}
-            editorStyle={{
-              backgroundColor: colors.background,
-              color: colors.textPrimary,
-              placeholderColor: colors.textSecondary,
-              contentCSSText: `
-                font-size: 16px;
-                padding: 12px 16px;
-                line-height: 1.6;
-                min-height: 200px;
-                padding-bottom: 60px;
-              `,
-              cssText: `
-                .verse-ref {
-                  color: ${GOLD};
-                  text-decoration: underline;
-                  text-decoration-color: ${GOLD};
-                  cursor: pointer;
-                  background-color: rgba(201, 168, 108, 0.15);
-                  padding: 2px 4px;
-                  border-radius: 3px;
-                }
-                blockquote {
-                  border-left: 3px solid ${colors.accent};
-                  margin: 16px 0;
-                  padding: 8px 16px;
-                  background-color: ${colors.verseCardBackground};
-                  border-radius: 0 8px 8px 0;
-                }
-                blockquote em {
-                  font-style: italic;
-                }
-              `,
-            }}
-            style={styles.richEditor}
-          />
-        </ScrollView>
-
-        {/* Custom Toolbar */}
-        <Animated.View
-          style={[
-            styles.toolbarContainer,
-            { bottom: toolbarPosition },
-          ]}
-        >
-          <View style={styles.toolbar}>
-            <View style={styles.toolbarInner}>
-              <TouchableOpacity
-                onPress={handleBold}
-                style={[styles.toolbarButton, isBold && styles.toolbarButtonActive]}
-              >
-                <Text style={[styles.toolbarText, styles.boldText]}>B</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={handleItalic}
-                style={[styles.toolbarButton, isItalic && styles.toolbarButtonActive]}
-              >
-                <Text style={[styles.toolbarText, styles.italicText]}>I</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={handleUnderline}
-                style={[styles.toolbarButton, isUnderline && styles.toolbarButtonActive]}
-              >
-                <Text style={[styles.toolbarText, styles.underlineText]}>U</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={handleOrderedList}
-                style={[styles.toolbarButton, isOrderedList && styles.toolbarButtonActive]}
-              >
-                <Text style={styles.toolbarListText}>1.</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={handleBulletList}
-                style={[styles.toolbarButton, isBulletList && styles.toolbarButtonActive]}
-              >
-                <Text style={styles.toolbarBulletText}>•</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={handleDashedList}
-                style={styles.toolbarButton}
-              >
-                <Text style={styles.toolbarDashText}>—</Text>
-              </TouchableOpacity>
-            </View>
+            )}
           </View>
+        </Pressable>
+      </Modal>
+
+      {/* Verse Bottom Sheet */}
+      <Modal
+        visible={verseSheetVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={handleSheetClose}
+      >
+        <Pressable style={styles.sheetOverlay} onPress={handleSheetClose}>
+          <Pressable style={styles.sheetContainer} onPress={() => {}}>
+            {/* Handle bar */}
+            <View style={styles.sheetHandle} />
+
+            {/* Header */}
+            <Text style={styles.sheetTitle}>{selectedVerseRef}</Text>
+
+            {/* Translation picker */}
+            <View style={styles.translationPicker}>
+              {(['KJV', 'WEB', 'ASV'] as Translation[]).map((trans) => (
+                <TouchableOpacity
+                  key={trans}
+                  style={[
+                    styles.translationOption,
+                    sheetTranslation === trans && styles.translationOptionActive,
+                  ]}
+                  onPress={() => handleSheetTranslationChange(trans)}
+                >
+                  <Text
+                    style={[
+                      styles.translationText,
+                      sheetTranslation === trans && styles.translationTextActive,
+                    ]}
+                  >
+                    {trans}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Verse text */}
+            <ScrollView style={styles.verseTextContainer} keyboardShouldPersistTaps="handled">
+              {isLoadingVerse ? (
+                <Text style={styles.verseTextLoading}>Loading...</Text>
+              ) : (
+                <Text style={styles.verseText}>"{fetchedVerseText}"</Text>
+              )}
+            </ScrollView>
+
+            {/* Actions */}
+            <View style={styles.sheetActions}>
+              <TouchableOpacity style={styles.cancelButton} onPress={handleSheetClose}>
+                <Text style={styles.cancelButtonText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.insertButton, !fetchedVerseText && styles.insertButtonDisabled]}
+                onPress={handleSheetInsert}
+                disabled={!fetchedVerseText || isLoadingVerse}
+              >
+                <Text style={styles.insertButtonText}>Insert Verse</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Title Input */}
+      <View style={styles.titleContainer}>
+        <TextInput
+          ref={titleInputRef}
+          style={[styles.titleInput, { color: colors.textPrimary }]}
+          placeholder="Note title..."
+          placeholderTextColor={colors.textSecondary}
+          value={title}
+          onChangeText={handleTitleChange}
+          returnKeyType="next"
+          blurOnSubmit={true}
+          onSubmitEditing={handleTitleSubmit}
+        />
+      </View>
+
+      {/* Rich Text Editor - fills remaining space */}
+      <View style={[styles.editorContainer, { backgroundColor: editorBgColor }]}>
+        <Animated.View style={[styles.editorInner, { opacity: editorOpacity }]}>
+          <RichText editor={editor} onMessage={handleWebViewMessage} />
         </Animated.View>
       </View>
+
+      {/* Custom Toolbar - absolutely positioned above keyboard */}
+      <Animated.View
+        style={[
+          styles.toolbarContainer,
+          {
+            bottom: toolbarPosition,
+            paddingBottom: keyboardHeight > 0 ? 0 : insets.bottom,
+          },
+        ]}
+      >
+        <View style={styles.toolbar}>
+          <View style={styles.toolbarInner}>
+            <TouchableOpacity
+              onPress={handleBold}
+              style={[
+                styles.toolbarButton,
+                isBoldActive && styles.toolbarButtonActive,
+              ]}
+            >
+              <Text style={[styles.toolbarText, styles.boldText]}>B</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleItalic}
+              style={[
+                styles.toolbarButton,
+                isItalicActive && styles.toolbarButtonActive,
+              ]}
+            >
+              <Text style={[styles.toolbarText, styles.italicText]}>I</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleUnderline}
+              style={[
+                styles.toolbarButton,
+                isUnderlineActive && styles.toolbarButtonActive,
+              ]}
+            >
+              <Text style={[styles.toolbarText, styles.underlineText]}>U</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleOrderedList}
+              style={[
+                styles.toolbarButton,
+                isOrderedListActive && styles.toolbarButtonActive,
+              ]}
+            >
+              <Text style={styles.toolbarListText}>1.</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleBulletList}
+              style={[
+                styles.toolbarButton,
+                isBulletListActive && styles.toolbarButtonActive,
+              ]}
+            >
+              <Text style={styles.toolbarBulletText}>•</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Animated.View>
     </SafeAreaView>
   );
 }
 
+// Outer component that handles loading
+export function NoteEditorScreen() {
+  const route = useRoute<RouteProp<EditorRouteParams, 'NoteEditor'>>();
+  const noteId = route.params?.noteId ?? null;
+  const { getNote } = useNotesContext();
+  const { colors } = useTheme();
+
+  const [loaded, setLoaded] = useState(false);
+  const [initialTitle, setInitialTitle] = useState('');
+  const [initialContent, setInitialContent] = useState('');
+
+  useEffect(() => {
+    if (noteId) {
+      getNote(noteId).then((note) => {
+        if (note) {
+          setInitialTitle(note.title);
+          setInitialContent(note.content || '');
+        }
+        setLoaded(true);
+      });
+    } else {
+      setLoaded(true);
+    }
+  }, [noteId, getNote]);
+
+  if (!loaded) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={styles.loadingContainer}>
+          <Text style={{ color: colors.textSecondary }}>Loading...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <NoteEditor
+      noteId={noteId}
+      initialTitle={initialTitle}
+      initialContent={initialContent}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
   container: {
     flex: 1,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   // Header styles
   header: {
@@ -1048,14 +998,72 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '600',
     paddingVertical: 8,
-    marginBottom: 8,
   },
   // Editor styles
-  editorScroll: {
+  editorContainer: {
     flex: 1,
   },
-  richEditor: {
-    minHeight: 300,
+  editorInner: {
+    flex: 1,
+  },
+  // Custom Toolbar styles
+  toolbarContainer: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+  },
+  toolbar: {
+    width: '100%',
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: DARK_GRAY,
+    paddingHorizontal: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 12,
+  },
+  toolbarInner: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+  },
+  toolbarButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toolbarButtonActive: {
+    backgroundColor: GOLD,
+  },
+  toolbarText: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: WHITE,
+  },
+  boldText: {
+    fontWeight: '700',
+  },
+  italicText: {
+    fontStyle: 'italic',
+  },
+  underlineText: {
+    textDecorationLine: 'underline',
+  },
+  toolbarListText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: WHITE,
+  },
+  toolbarBulletText: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: WHITE,
+    marginTop: -2,
   },
   // Bottom sheet styles
   sheetOverlay: {
@@ -1154,70 +1162,6 @@ const styles = StyleSheet.create({
   insertButtonText: {
     fontSize: 16,
     fontWeight: '600',
-    color: WHITE,
-  },
-  // Toolbar styles
-  toolbarContainer: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-  },
-  toolbar: {
-    width: '100%',
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: DARK_GRAY,
-    paddingHorizontal: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 12,
-  },
-  toolbarInner: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-evenly',
-  },
-  toolbarButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  toolbarButtonActive: {
-    backgroundColor: GOLD,
-  },
-  toolbarText: {
-    fontSize: 20,
-    fontWeight: '600',
-    color: WHITE,
-  },
-  boldText: {
-    fontWeight: '700',
-  },
-  italicText: {
-    fontStyle: 'italic',
-  },
-  underlineText: {
-    textDecorationLine: 'underline',
-  },
-  toolbarListText: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: WHITE,
-  },
-  toolbarBulletText: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: WHITE,
-    marginTop: -2,
-  },
-  toolbarDashText: {
-    fontSize: 24,
-    fontWeight: '500',
     color: WHITE,
   },
 });

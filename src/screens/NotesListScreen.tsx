@@ -14,7 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
-import { useNotes } from '../hooks/useNotes';
+import { useNotesContext } from '../context/NotesContext';
 import { NoteCard } from '../components/NoteCard';
 import { Note } from '../types';
 
@@ -57,7 +57,7 @@ function groupNotesByDate(notes: Note[]): Section[] {
 export function NotesListScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
-  const { notes, loading, loadNotes, deleteNote, searchNotes } = useNotes();
+  const { notes, loading, loadNotes, deleteNote, searchNotes } = useNotesContext();
 
   useFocusEffect(
     useCallback(() => {

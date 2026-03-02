@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import {
   Alert,
   Pressable,
@@ -9,12 +9,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme } from '../context/ThemeContext';
-import { useNotes } from '../hooks/useNotes';
+import { useNotesContext } from '../context/NotesContext';
 import { Translation } from '../types';
-
-const TRANSLATION_KEY = 'sermonotes_translation';
 
 const TRANSLATIONS: { value: Translation; label: string; description: string }[] = [
   { value: 'KJV', label: 'KJV', description: 'King James Version' },
@@ -31,21 +28,10 @@ const THEME_OPTIONS: { value: 'light' | 'dark' | 'system'; label: string }[] = [
 export function SettingsScreen() {
   const navigation = useNavigation();
   const { colors, theme, setTheme } = useTheme();
-  const { notes, deleteNote } = useNotes();
-
-  const [translation, setTranslation] = useState<Translation>('KJV');
-
-  useEffect(() => {
-    AsyncStorage.getItem(TRANSLATION_KEY).then((saved) => {
-      if (saved === 'KJV' || saved === 'WEB' || saved === 'ASV') {
-        setTranslation(saved);
-      }
-    });
-  }, []);
+  const { notes, deleteNote, translation, setTranslation } = useNotesContext();
 
   const handleTranslationChange = (value: Translation) => {
     setTranslation(value);
-    AsyncStorage.setItem(TRANSLATION_KEY, value);
   };
 
   const handleExport = () => {
