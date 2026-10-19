@@ -1,0 +1,25 @@
+import { ThemeColors } from '../types';
+
+export const lightColors: ThemeColors = {
+  background: '#FFFFFF',
+  secondaryBg: '#F2F2F7',
+  text: '#000000',
+  textSecondary: '#8E8E93',
+  separator: '#C6C6C8',
+  accent: '#C9A86C',
+  accentLight: 'rgba(201, 168, 108, 0.12)',
+  danger: '#FF3B30',
+  toolbar: '#F8F8F8',
+};
+
+export const darkColors: ThemeColors = {
+  background: '#000000',
+  secondaryBg: '#1C1C1E',
+  text: '#FFFFFF',
+  textSecondary: '#8E8E93',
+  separator: '#38383A',
+  accent: '#C9A86C',
+  accentLight: 'rgba(201, 168, 108, 0.2)',
+  danger: '#FF453A',
+  toolbar: '#1C1C1E',
+};

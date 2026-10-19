@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Scriptures",
+    "slug": "scriptures",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/scriptures-icon.png",
+    "userInterfaceStyle": "automatic",
+    "scheme": "scriptures",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.sermonotes.app"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#C9A86C",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      },
+      "package": "com.sermonotes.app"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-asset"
+    ]
+  }
+}
