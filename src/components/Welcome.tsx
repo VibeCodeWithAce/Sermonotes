@@ -60,7 +60,7 @@ export function Welcome({ colors, onDone }: Props) {
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 48 }]}
         showsVerticalScrollIndicator={false}
       >
-        <Image source={require('../../assets/icon.png')} style={styles.appIcon} />
+        <Image source={require('../../assets/app-icon.png')} style={styles.appIcon} />
         <Text style={[styles.title, { color: colors.text }]}>Scriptures</Text>
         <Text style={[styles.tagline, { color: colors.textSecondary }]}>Where your notes meet the Word.</Text>
 

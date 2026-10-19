@@ -4,7 +4,7 @@
     "slug": "scriptures",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/app-icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "scriptures",
     "ios": {
@@ -39,12 +39,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
+          "image": "./assets/splash-logo.png",
           "imageWidth": 120,
           "resizeMode": "contain",
           "backgroundColor": "#FBF6EC",
           "dark": {
-            "image": "./assets/splash-icon.png",
+            "image": "./assets/splash-logo.png",
             "backgroundColor": "#000000"
           }
         }
