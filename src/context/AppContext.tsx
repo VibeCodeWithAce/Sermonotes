@@ -29,6 +29,8 @@ type Action =
   | { type: 'ADD_NOTE'; note: Note }
   | { type: 'UPDATE_NOTE'; id: string; title: string; content: string; updatedAt: string }
   | { type: 'DELETE_NOTE'; id: string }
+  | { type: 'SET_PINNED'; id: string; pinned: number }
+  | { type: 'RESTORE_NOTE'; note: Note }
   | { type: 'SET_SETTINGS'; settings: Settings }
   | { type: 'SET_DB_READY' };
 
@@ -52,6 +54,16 @@ function reducer(state: AppState, action: Action): AppState {
     }
     case 'DELETE_NOTE':
       return { ...state, notes: state.notes.filter((n) => n.id !== action.id) };
+    case 'SET_PINNED':
+      return {
+        ...state,
+        notes: state.notes.map((n) => (n.id === action.id ? { ...n, pinned: action.pinned } : n)),
+      };
+    case 'RESTORE_NOTE': {
+      const notes = [action.note, ...state.notes.filter((n) => n.id !== action.note.id)];
+      notes.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+      return { ...state, notes };
+    }
     case 'SET_SETTINGS':
       return { ...state, settings: action.settings };
     case 'SET_DB_READY':
@@ -67,7 +79,9 @@ interface AppContextType {
   isDark: boolean;
   createNote: () => Promise<Note>;
   updateNote: (id: string, content: string, title: string) => Promise<void>;
-  deleteNote: (id: string) => Promise<void>;
+  deleteNote: (id: string) => Promise<Note | undefined>;
+  restoreNote: (note: Note) => Promise<void>;
+  togglePin: (id: string) => Promise<void>;
   deleteAllNotes: () => Promise<void>;
   loadNotes: () => Promise<void>;
   updateSetting: (key: keyof Settings, value: string) => Promise<void>;
@@ -120,6 +134,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
       `);
 
+      // Upgrade older databases: add the pinned column if it's missing
+      const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(notes)');
+      if (!columns.some((c) => c.name === 'pinned')) {
+        await db.execAsync('ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
+      }
+
       const settingsRows = await db.getAllAsync<{ key: string; value: string }>(
         'SELECT key, value FROM settings'
       );
@@ -170,6 +190,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       content: '',
       createdAt: now,
       updatedAt: now,
+      pinned: 0,
     };
     await db.runAsync(
       'INSERT INTO notes (id, title, content, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)',
@@ -189,10 +210,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'UPDATE_NOTE', id, title, content, updatedAt: now });
   }, []);
 
+  const notesRef = useRef(state.notes);
+  notesRef.current = state.notes;
+
   const deleteNote = useCallback(async (id: string) => {
     const db = dbRef.current!;
+    const existing = notesRef.current.find((n) => n.id === id);
     await db.runAsync('DELETE FROM notes WHERE id = ?', [id]);
     dispatch({ type: 'DELETE_NOTE', id });
+    return existing;
+  }, []);
+
+  const restoreNote = useCallback(async (note: Note) => {
+    const db = dbRef.current!;
+    await db.runAsync(
+      'INSERT OR REPLACE INTO notes (id, title, content, createdAt, updatedAt, pinned) VALUES (?, ?, ?, ?, ?, ?)',
+      [note.id, note.title, note.content, note.createdAt, note.updatedAt, note.pinned ?? 0]
+    );
+    dispatch({ type: 'RESTORE_NOTE', note });
+  }, []);
+
+  const togglePin = useCallback(async (id: string) => {
+    const db = dbRef.current!;
+    const existing = notesRef.current.find((n) => n.id === id);
+    const pinned = existing?.pinned ? 0 : 1;
+    await db.runAsync('UPDATE notes SET pinned = ? WHERE id = ?', [pinned, id]);
+    dispatch({ type: 'SET_PINNED', id, pinned });
   }, []);
 
   const deleteAllNotes = useCallback(async () => {
@@ -222,6 +265,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createNote,
         updateNote,
         deleteNote,
+        restoreNote,
+        togglePin,
         deleteAllNotes,
         loadNotes,
         updateSetting,

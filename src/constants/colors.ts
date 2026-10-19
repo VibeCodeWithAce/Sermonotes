@@ -7,7 +7,10 @@ export const lightColors: ThemeColors = {
   textSecondary: '#8E8E93',
   separator: '#C6C6C8',
   accent: '#C9A86C',
-  accentLight: 'rgba(201, 168, 108, 0.12)',
+  accentText: '#8F6F33',
+  accentLight: 'rgba(201, 168, 108, 0.14)',
+  elevated: '#FFFFFF',
+  fill: 'rgba(118, 118, 128, 0.12)',
   danger: '#FF3B30',
   toolbar: '#F8F8F8',
 };
@@ -19,7 +22,10 @@ export const darkColors: ThemeColors = {
   textSecondary: '#8E8E93',
   separator: '#38383A',
   accent: '#C9A86C',
+  accentText: '#D6B97F',
   accentLight: 'rgba(201, 168, 108, 0.2)',
+  elevated: '#1C1C1E',
+  fill: 'rgba(118, 118, 128, 0.24)',
   danger: '#FF453A',
   toolbar: '#1C1C1E',
 };

@@ -1,4 +1,5 @@
-import { Editor, Mark, mergeAttributes } from '@tiptap/core';
+import { Editor, Mark, Node, mergeAttributes } from '@tiptap/core';
+import { findReferences } from '../utils/referenceParser';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -28,11 +29,7 @@ const VerseReference = Mark.create({
     return [
       'span',
       mergeAttributes(
-        {
-          'data-verse-ref': '',
-          style:
-            'background: rgba(201,168,108,0.15); border-radius: 3px; padding: 1px 2px; cursor: pointer;',
-        },
+        { 'data-verse-ref': '', class: 'verse-ref' },
         HTMLAttributes
       ),
       0,
@@ -86,7 +83,60 @@ const VerseReference = Mark.create({
   },
 });
 
+const TRANSLATION_LABELS = { kjv: 'KJV', web: 'WEB', asv: 'ASV' };
+
+/**
+ * A scripture card: an inserted verse shown as its own block with the
+ * reference underneath. It behaves as one unit (select / delete as a whole).
+ */
+const ScriptureCard = Node.create({
+  name: 'scriptureCard',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: false,
+
+  addAttributes() {
+    return {
+      reference: {
+        default: '',
+        parseHTML: (el) => el.getAttribute('data-reference') || '',
+        renderHTML: (attrs) => ({ 'data-reference': attrs.reference }),
+      },
+      translation: {
+        default: 'kjv',
+        parseHTML: (el) => el.getAttribute('data-translation') || 'kjv',
+        renderHTML: (attrs) => ({ 'data-translation': attrs.translation }),
+      },
+      text: {
+        default: '',
+        parseHTML: (el) => {
+          const p = el.querySelector('.sc-text');
+          return (p ? p.textContent : el.textContent) || '';
+        },
+        renderHTML: () => ({}),
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-scripture-card]' }];
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    const label = TRANSLATION_LABELS[node.attrs.translation] || String(node.attrs.translation).toUpperCase();
+    return [
+      'div',
+      mergeAttributes({ 'data-scripture-card': '', class: 'scripture-card' }, HTMLAttributes),
+      ['p', { class: 'sc-text' }, node.attrs.text],
+      ['p', { class: 'sc-ref' }, String(node.attrs.reference).replace(/,(?=\d)/g, ', ') + ' \u00B7 ' + label],
+    ];
+  },
+});
+
 window.__TiptapEditor = Editor;
+window.__TiptapScriptureCard = ScriptureCard;
+window.__findReferences = findReferences;
 window.__TiptapStarterKit = StarterKit;
 window.__TiptapUnderline = Underline;
 window.__TiptapPlaceholder = Placeholder;

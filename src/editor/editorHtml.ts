@@ -6,8 +6,8 @@ interface EditorHtmlOptions {
   textColor: string;
   backgroundColor: string;
   placeholderColor: string;
+  accentTextColor?: string;
   fontSize?: number;
-  booksData?: string;
 }
 
 export function generateEditorHtml(options: EditorHtmlOptions): string {
@@ -17,8 +17,8 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
     textColor,
     backgroundColor,
     placeholderColor,
+    accentTextColor = '#8F6F33',
     fontSize = 17,
-    booksData = '[]',
   } = options;
 
   const escapedContent = JSON.stringify(initialContent);
@@ -36,6 +36,15 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
       --placeholder: ${placeholderColor};
       --font-size: ${fontSize}px;
       --accent: #C9A86C;
+      --accent-text: ${accentTextColor};
+    }
+    .verse-ref {
+      color: var(--accent-text);
+      background: rgba(201, 168, 108, 0.16);
+      border-radius: 4px;
+      padding: 1px 3px;
+      margin: 0 -1px;
+      cursor: pointer;
     }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
@@ -63,11 +72,11 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
       overflow: hidden;
       background: transparent;
       color: var(--text);
-      font-family: inherit;
-      font-size: 28px;
+      font-family: ui-serif, 'New York', Georgia, 'Noto Serif', serif;
+      font-size: 30px;
       font-weight: 700;
       line-height: 1.2;
-      letter-spacing: -0.3px;
+      letter-spacing: -0.2px;
       padding: 8px 16px 10px;
       caret-color: var(--accent);
     }
@@ -104,6 +113,33 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
     .ProseMirror strong { font-weight: 700; }
     .ProseMirror em { font-style: italic; }
     .ProseMirror u { text-decoration: underline; }
+    .scripture-card {
+      position: relative;
+      margin: 10px 0 12px;
+      padding: 12px 14px 11px 16px;
+      border-left: 3px solid var(--accent);
+      border-radius: 0 10px 10px 0;
+      background: rgba(201, 168, 108, 0.12);
+      cursor: default;
+    }
+    .scripture-card .sc-text {
+      font-family: ui-serif, 'New York', Georgia, 'Noto Serif', serif;
+      font-size: calc(var(--font-size) + 1px);
+      line-height: 1.55;
+      margin: 0 0 6px;
+    }
+    .scripture-card .sc-ref {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+      color: var(--accent-text);
+      margin: 0;
+    }
+    .ProseMirror-selectednode.scripture-card {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    li .scripture-card { margin-left: -4px; }
     .ProseMirror blockquote {
       border-left: 3px solid var(--accent);
       padding-left: 12px;
@@ -160,6 +196,8 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
         var Underline = window.__TiptapUnderline;
         var Placeholder = window.__TiptapPlaceholder;
         var VerseReference = window.__TiptapVerseReference;
+        var ScriptureCard = window.__TiptapScriptureCard;
+        var findReferences = window.__findReferences;
 
         var editor = new Editor({
           element: document.getElementById('editor'),
@@ -176,6 +214,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
               placeholder: 'Start writing...',
             }),
             VerseReference,
+            ScriptureCard,
           ],
           content: ${escapedContent},
           editorProps: {
@@ -225,27 +264,8 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
         }
 
         // === Verse Detection Engine ===
-        var booksData = ${booksData};
         var isApplyingMarks = false;
         var detectTimer = null;
-
-        // Build regex from books data
-        var bookPatterns = [];
-        booksData.forEach(function(b) {
-          var names = [b.name].concat(b.abbrevs);
-          names.forEach(function(n) {
-            bookPatterns.push(n.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&') + '\\\\.?');
-          });
-        });
-        // Sort by length descending so longest match wins
-        bookPatterns.sort(function(a, b) { return b.length - a.length; });
-
-        var verseRegex = null;
-        if (bookPatterns.length > 0) {
-          var bookGroup = '(' + bookPatterns.join('|') + ')';
-          var cvPattern = '\\\\s+(\\\\d{1,3})(?:\\\\s*:\\\\s*(\\\\d{1,3})(?:\\\\s*[-\\u2013]\\\\s*(\\\\d{1,3}))?)?';
-          verseRegex = new RegExp(bookGroup + cvPattern, 'gi');
-        }
 
         function scheduleDetection() {
           if (detectTimer) clearTimeout(detectTimer);
@@ -253,7 +273,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
         }
 
         function runDetection() {
-          if (!verseRegex) return;
+          if (!findReferences) return;
           var tr = editor.state.tr;
           var doc = editor.state.doc;
           var markType = editor.schema.marks.verseReference;
@@ -278,19 +298,11 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
             var hasUnderline = node.marks.some(function(m) { return m.type.name === 'underline'; });
             if (hasItalic && hasUnderline) return;
 
-            var text = node.text;
-            verseRegex.lastIndex = 0;
-            var match;
-            while ((match = verseRegex.exec(text)) !== null) {
-              // Boundary check: must be at start or preceded by whitespace/punctuation
-              if (match.index > 0) {
-                var prev = text.charAt(match.index - 1);
-                if (/[a-zA-Z0-9]/.test(prev)) continue;
-              }
-              var from = pos + match.index;
-              var to = from + match[0].length;
-              var reference = match[0].trim();
-              tr.addMark(from, to, markType.create({ reference: reference }));
+            var found = findReferences(node.text);
+            for (var i = 0; i < found.length; i++) {
+              var from = pos + found[i].index;
+              var to = from + found[i].length;
+              tr.addMark(from, to, markType.create({ reference: found[i].reference }));
             }
           });
 
@@ -349,6 +361,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
               root.setProperty('--text', cmd.text);
               root.setProperty('--bg', cmd.background);
               root.setProperty('--placeholder', cmd.placeholder);
+              if (cmd.accentText) root.setProperty('--accent-text', cmd.accentText);
               break;
             case 'set-font-size':
               document.documentElement.style.setProperty('--font-size', cmd.size + 'px');
@@ -386,14 +399,27 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
                 });
               }
               if (insertEndPos !== null) {
-                var insertText = ' - \\u201C' + cmd.text + '\\u201D (' + cmd.translation.toUpperCase() + ')';
-                var schema = editor.schema;
-                var insertMarks = [schema.marks.italic.create(), schema.marks.underline.create()];
-                var textNode = schema.text(insertText, insertMarks);
+                var $end = editor.state.doc.resolve(insertEndPos);
+                // Place the card right after the paragraph that contains the reference
+                var cardPos = $end.depth > 0 ? $end.after($end.depth) : insertEndPos;
+                var card = editor.schema.nodes.scriptureCard.create({
+                  reference: cmd.reference,
+                  translation: cmd.translation,
+                  text: cmd.text,
+                });
+                var tr2 = editor.state.tr.insert(cardPos, card);
+                // Keep an empty line after a card at the very end so writing can continue
+                var afterCard = cardPos + card.nodeSize;
+                if (afterCard >= tr2.doc.content.size) {
+                  tr2 = tr2.insert(afterCard, editor.schema.nodes.paragraph.create());
+                }
                 isApplyingMarks = true;
-                editor.view.dispatch(editor.state.tr.insert(insertEndPos, textNode));
+                editor.view.dispatch(tr2);
                 isApplyingMarks = false;
-                // Make sure the inserted verse is saved
+                setTimeout(function() {
+                  var el = editor.view.nodeDOM(cardPos);
+                  if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                }, 50);
                 post({ type: 'content-change', html: editor.getHTML() });
               }
               break;

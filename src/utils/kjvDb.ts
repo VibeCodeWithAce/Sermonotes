@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import { importDatabaseFromAssetAsync } from 'expo-sqlite';
+import { parseCanonicalReference } from './referenceParser';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const KJV_ASSET_ID = require('../../assets/kjv.db');
@@ -69,52 +70,32 @@ function toDbBookName(canonical: string): string {
     .replace(/^1 /, 'I ');
 }
 
-function parseReference(ref: string): {
-  book: string;
-  chapter: number;
-  startVerse?: number;
-  endVerse?: number;
-} | null {
-  const match = ref.match(/^(.+?)\s+(\d+)(?::(\d+)(?:\s*[-\u2013]\s*(\d+))?)?$/);
-  if (!match) return null;
-  return {
-    book: match[1],
-    chapter: parseInt(match[2], 10),
-    startVerse: match[3] ? parseInt(match[3], 10) : undefined,
-    endVerse: match[4]
-      ? parseInt(match[4], 10)
-      : match[3]
-        ? parseInt(match[3], 10)
-        : undefined,
-  };
-}
-
 export async function lookupKjvVerse(reference: string): Promise<string | null> {
-
-  const parsed = parseReference(reference);
+  const parsed = parseCanonicalReference(reference);
   if (!parsed) return null;
 
   try {
     const db = await getKjvDb();
-    const dbBook = toDbBookName(parsed.book);
-
     const bookRow = await db.getFirstAsync<{ id: number }>(
       'SELECT id FROM KJV_books WHERE name = ?',
-      [dbBook]
+      [toDbBookName(parsed.book)]
     );
     if (!bookRow) return null;
 
-    let rows: { text: string }[];
-    if (parsed.startVerse != null) {
-      rows = await db.getAllAsync<{ text: string }>(
-        'SELECT text FROM KJV_verses WHERE book_id = ? AND chapter = ? AND verse >= ? AND verse <= ? ORDER BY verse',
-        [bookRow.id, parsed.chapter, parsed.startVerse, parsed.endVerse!]
-      );
-    } else {
+    let rows: { text: string }[] = [];
+    if (parsed.ranges.length === 0) {
       rows = await db.getAllAsync<{ text: string }>(
         'SELECT text FROM KJV_verses WHERE book_id = ? AND chapter = ? ORDER BY verse',
         [bookRow.id, parsed.chapter]
       );
+    } else {
+      for (const [start, end] of parsed.ranges) {
+        const part = await db.getAllAsync<{ text: string }>(
+          'SELECT text FROM KJV_verses WHERE book_id = ? AND chapter = ? AND verse >= ? AND verse <= ? ORDER BY verse',
+          [bookRow.id, parsed.chapter, start, end]
+        );
+        rows = rows.concat(part);
+      }
     }
 
     if (rows.length === 0) return null;

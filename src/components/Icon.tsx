@@ -29,6 +29,11 @@ const ICONS = {
   chevronUpDown: { ios: 'chevron.up.chevron.down', android: 'unfold-more' },
   share: { ios: 'square.and.arrow.up', android: 'ios-share' },
   close: { ios: 'xmark', android: 'close' },
+  closeCircle: { ios: 'xmark.circle.fill', android: 'cancel' },
+  copy: { ios: 'doc.on.doc', android: 'content-copy' },
+  pin: { ios: 'pin.fill', android: 'push-pin' },
+  unpin: { ios: 'pin.slash.fill', android: 'push-pin' },
+  insert: { ios: 'text.insert', android: 'add' },
 } as const;
 
 export type IconName = keyof typeof ICONS;

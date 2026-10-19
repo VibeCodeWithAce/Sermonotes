@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -9,29 +9,43 @@ import {
   Dimensions,
   ActivityIndicator,
   ScrollView,
+  PanResponder,
+  Platform,
+  Share,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Clipboard from 'expo-clipboard';
+import * as SQLite from 'expo-sqlite';
 import { ThemeColors } from '../types';
 import { fetchVerse } from '../utils/bibleApi';
-import { normalizeReference } from '../utils/verseDetector';
-import * as SQLite from 'expo-sqlite';
+import { normalizeReference } from '../utils/referenceParser';
+import { Icon } from './Icon';
+import { haptic } from '../utils/haptics';
+
+type Translation = 'kjv' | 'web' | 'asv';
 
 interface Props {
   visible: boolean;
   reference: string;
-  defaultTranslation: 'kjv' | 'web' | 'asv';
+  defaultTranslation: Translation;
   colors: ThemeColors;
   db: SQLite.SQLiteDatabase;
   onInsert: (reference: string, text: string, translation: string) => void;
   onClose: () => void;
 }
 
-const TRANSLATIONS: Array<{ key: 'kjv' | 'web' | 'asv'; label: string }> = [
+const TRANSLATIONS: Array<{ key: Translation; label: string }> = [
   { key: 'kjv', label: 'KJV' },
   { key: 'web', label: 'WEB' },
   { key: 'asv', label: 'ASV' },
 ];
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
+const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
+
+function displayReference(ref: string) {
+  return ref.replace(/,(?=\d)/g, ', ');
+}
 
 export function VerseSheet({
   visible,
@@ -42,157 +56,260 @@ export function VerseSheet({
   onInsert,
   onClose,
 }: Props) {
-  const slideAnim = useRef(new Animated.Value(0)).current;
-  const [selectedTranslation, setSelectedTranslation] = useState(defaultTranslation);
+  const insets = useSafeAreaInsets();
+  const progress = useRef(new Animated.Value(0)).current; // 0 hidden, 1 shown
+  const dragY = useRef(new Animated.Value(0)).current;
+
+  const [mounted, setMounted] = useState(visible);
+  const [translation, setTranslation] = useState<Translation>(defaultTranslation);
   const [verseText, setVerseText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
-  const normalized = normalizeReference(reference);
+  const normalized = useMemo(() => normalizeReference(reference), [reference]);
+  const label = TRANSLATIONS.find((t) => t.key === translation)?.label ?? translation.toUpperCase();
 
+  // Slide in / out
   useEffect(() => {
     if (visible) {
-      setSelectedTranslation(defaultTranslation);
-      slideAnim.setValue(0);
-      Animated.spring(slideAnim, {
+      setMounted(true);
+      setTranslation(defaultTranslation);
+      setCopied(false);
+      dragY.setValue(0);
+      progress.setValue(0);
+      Animated.spring(progress, {
         toValue: 1,
         useNativeDriver: true,
-        damping: 20,
-        stiffness: 150,
+        damping: 22,
+        stiffness: 220,
+        mass: 0.9,
       }).start();
+    } else if (mounted) {
+      Animated.timing(progress, { toValue: 0, duration: 200, useNativeDriver: true }).start(() =>
+        setMounted(false)
+      );
     }
   }, [visible]);
 
+  // Load the verse
   useEffect(() => {
     if (!visible || !normalized) return;
+    let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchVerse(normalized, selectedTranslation, db)
+    fetchVerse(normalized, translation, db)
       .then((result) => {
+        if (cancelled) return;
         setVerseText(result.text);
         setLoading(false);
       })
       .catch((err: Error) => {
-        if (selectedTranslation !== 'kjv' && err.message?.includes('Network request failed')) {
-          setError('No internet connection. Switch to KJV for offline access.');
+        if (cancelled) return;
+        const offline = /network/i.test(err?.message ?? '');
+        if (translation !== 'kjv' && offline) {
+          setError(`${label} needs an internet connection. KJV works offline.`);
+        } else if (translation === 'kjv') {
+          setError(`Couldn't find ${displayReference(normalized)}. Check the chapter and verse.`);
         } else {
-          setError('Could not load verse. Check your connection.');
+          setError(`Couldn't load ${label} right now. Try again or switch to KJV.`);
         }
         setLoading(false);
       });
-  }, [visible, normalized, selectedTranslation]);
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, normalized, translation]);
 
-  const handleInsert = () => {
-    if (verseText) {
-      onInsert(reference, verseText, selectedTranslation);
-    }
+  // Drag down to dismiss
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+        onPanResponderMove: (_, g) => dragY.setValue(Math.max(0, g.dy)),
+        onPanResponderRelease: (_, g) => {
+          if (g.dy > 110 || g.vy > 1.1) {
+            onClose();
+          } else {
+            Animated.spring(dragY, { toValue: 0, useNativeDriver: true, damping: 20, stiffness: 250 }).start();
+          }
+        },
+      }),
+    [onClose]
+  );
+
+  const ready = !loading && !error && !!verseText;
+
+  const handleCopy = async () => {
+    if (!ready) return;
+    await Clipboard.setStringAsync(`“${verseText}” — ${displayReference(normalized)} (${label})`);
+    haptic.success();
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
   };
 
-  const translateY = slideAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [SCREEN_HEIGHT * 0.5, 0],
-  });
+  const handleShare = async () => {
+    if (!ready) return;
+    haptic.tap();
+    try {
+      await Share.share({
+        message: `“${verseText}”\n— ${displayReference(normalized)} (${label})`,
+      });
+    } catch {}
+  };
+
+  const handleInsert = () => {
+    if (ready) onInsert(normalized, verseText, translation);
+  };
+
+  if (!mounted) return null;
+
+  const translateY = Animated.add(
+    progress.interpolate({ inputRange: [0, 1], outputRange: [SCREEN_HEIGHT * 0.6, 0] }),
+    dragY
+  );
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      onRequestClose={onClose}
-    >
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.overlay}>
-        {/* Backdrop */}
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close">
           <Animated.View
             style={[
               StyleSheet.absoluteFill,
               {
                 backgroundColor: '#000',
-                opacity: slideAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 0.4],
-                }),
+                opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0, 0.35] }),
               },
             ]}
           />
         </Pressable>
 
-        {/* Sheet */}
         <Animated.View
+          {...panResponder.panHandlers}
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.secondaryBg,
+              backgroundColor: colors.elevated,
+              paddingBottom: Math.max(insets.bottom, 16) + 8,
               transform: [{ translateY }],
             },
           ]}
         >
-          {/* Handle */}
           <View style={styles.handleRow}>
             <View style={[styles.handle, { backgroundColor: colors.separator }]} />
           </View>
 
-          {/* Reference title */}
-          <Text style={[styles.title, { color: colors.text }]}>{normalized}</Text>
-
-          {/* Translation picker pills */}
-          <View style={styles.pillRow}>
-            {TRANSLATIONS.map((t) => (
-              <Pressable
-                key={t.key}
-                onPress={() => setSelectedTranslation(t.key)}
-                style={[
-                  styles.pill,
-                  {
-                    backgroundColor:
-                      selectedTranslation === t.key ? colors.accent : colors.separator,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.pillText,
-                    {
-                      color: selectedTranslation === t.key ? '#FFFFFF' : colors.textSecondary,
-                      fontWeight: selectedTranslation === t.key ? '600' : '400',
-                    },
-                  ]}
-                >
-                  {t.label}
-                </Text>
-              </Pressable>
-            ))}
+          {/* Header */}
+          <View style={styles.headerRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.eyebrow, { color: colors.accentText }]}>Scripture</Text>
+              <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
+                {displayReference(normalized)}
+              </Text>
+            </View>
+            <Pressable
+              onPress={onClose}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={({ pressed }) => [styles.closeButton, { backgroundColor: colors.fill, opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Icon name="close" size={13} color={colors.textSecondary} weight="bold" />
+            </Pressable>
           </View>
 
-          {/* Verse text */}
-          <ScrollView style={styles.verseScroll} contentContainerStyle={styles.verseContent}>
+          {/* Translation segmented control */}
+          <View style={[styles.segmented, { backgroundColor: colors.fill }]}>
+            {TRANSLATIONS.map((t) => {
+              const selected = translation === t.key;
+              return (
+                <Pressable
+                  key={t.key}
+                  onPress={() => {
+                    if (!selected) haptic.selection();
+                    setTranslation(t.key);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  style={[
+                    styles.segment,
+                    selected && [styles.segmentSelected, { backgroundColor: colors.elevated === '#FFFFFF' ? '#FFFFFF' : '#636366' }],
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      { color: colors.text, fontWeight: selected ? '600' : '500' },
+                    ]}
+                  >
+                    {t.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Verse */}
+          <ScrollView
+            style={styles.verseScroll}
+            contentContainerStyle={styles.verseContent}
+            showsVerticalScrollIndicator={false}
+          >
             {loading ? (
-              <ActivityIndicator color={colors.accent} style={{ marginTop: 24 }} />
+              <View style={styles.stateBox}>
+                <ActivityIndicator color={colors.accent} />
+              </View>
             ) : error ? (
-              <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text>
+              <View style={styles.stateBox}>
+                <Text style={[styles.errorText, { color: colors.textSecondary }]}>{error}</Text>
+              </View>
             ) : (
-              <Text style={[styles.verseText, { color: colors.text }]}>{verseText}</Text>
+              <View style={[styles.quote, { borderLeftColor: colors.accent, backgroundColor: colors.accentLight }]}>
+                <Text style={[styles.verseText, { color: colors.text }]} selectable>
+                  {verseText}
+                </Text>
+              </View>
             )}
           </ScrollView>
 
-          {/* Action buttons */}
-          <View style={styles.buttonRow}>
+          {/* Actions */}
+          <View style={styles.actions}>
             <Pressable
-              onPress={onClose}
-              style={[styles.cancelButton, { borderColor: colors.separator }]}
+              onPress={handleCopy}
+              disabled={!ready}
+              accessibilityRole="button"
+              accessibilityLabel={copied ? 'Copied' : 'Copy verse'}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                { backgroundColor: colors.fill, opacity: !ready ? 0.4 : pressed ? 0.6 : 1 },
+              ]}
             >
-              <Text style={[styles.cancelText, { color: colors.textSecondary }]}>Cancel</Text>
+              <Icon name={copied ? 'check' : 'copy'} size={18} color={colors.text} />
+              <Text style={[styles.secondaryText, { color: colors.text }]}>{copied ? 'Copied' : 'Copy'}</Text>
+            </Pressable>
+            <Pressable
+              onPress={handleShare}
+              disabled={!ready}
+              accessibilityRole="button"
+              accessibilityLabel="Share verse"
+              style={({ pressed }) => [
+                styles.iconOnlyButton,
+                { backgroundColor: colors.fill, opacity: !ready ? 0.4 : pressed ? 0.6 : 1 },
+              ]}
+            >
+              <Icon name="share" size={18} color={colors.text} />
             </Pressable>
             <Pressable
               onPress={handleInsert}
-              style={[
-                styles.insertButton,
-                { backgroundColor: colors.accent, opacity: loading || error ? 0.5 : 1 },
+              disabled={!ready}
+              accessibilityRole="button"
+              accessibilityLabel="Insert verse into note"
+              style={({ pressed }) => [
+                styles.primaryButton,
+                { backgroundColor: colors.accent, opacity: !ready ? 0.45 : pressed ? 0.85 : 1 },
               ]}
-              disabled={loading || !!error}
             >
-              <Text style={styles.insertText}>Insert Verse</Text>
+              <Text style={styles.primaryText}>Insert verse</Text>
             </Pressable>
           </View>
         </Animated.View>
@@ -207,87 +324,136 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingBottom: 40,
-    maxHeight: SCREEN_HEIGHT * 0.55,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: SCREEN_HEIGHT * 0.7,
+    paddingHorizontal: 20,
   },
   handleRow: {
     alignItems: 'center',
-    paddingTop: 10,
-    paddingBottom: 4,
+    paddingTop: 8,
+    paddingBottom: 10,
   },
   handle: {
     width: 36,
-    height: 4,
-    borderRadius: 2,
+    height: 5,
+    borderRadius: 3,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 14,
+    gap: 12,
+  },
+  eyebrow: {
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    marginBottom: 2,
   },
   title: {
-    fontSize: 20,
+    fontFamily: SERIF,
+    fontSize: 24,
     fontWeight: '700',
-    textAlign: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 12,
   },
-  pillRow: {
-    flexDirection: 'row',
+  closeButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    paddingBottom: 16,
+    marginTop: 4,
   },
-  pill: {
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    borderRadius: 20,
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: 9,
+    padding: 2,
+    marginBottom: 16,
   },
-  pillText: {
-    fontSize: 14,
+  segment: {
+    flex: 1,
+    height: 30,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentSelected: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  segmentText: {
+    fontSize: 13,
   },
   verseScroll: {
-    maxHeight: 180,
-    marginHorizontal: 20,
+    maxHeight: SCREEN_HEIGHT * 0.32,
   },
   verseContent: {
-    paddingBottom: 8,
+    paddingBottom: 4,
+  },
+  stateBox: {
+    minHeight: 96,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  quote: {
+    borderLeftWidth: 3,
+    borderTopRightRadius: 12,
+    borderBottomRightRadius: 12,
+    paddingVertical: 14,
+    paddingLeft: 16,
+    paddingRight: 14,
   },
   verseText: {
-    fontSize: 16,
-    lineHeight: 24,
+    fontFamily: SERIF,
+    fontSize: 18,
+    lineHeight: 28,
   },
   errorText: {
     fontSize: 15,
+    lineHeight: 21,
     textAlign: 'center',
-    marginTop: 16,
   },
-  buttonRow: {
+  actions: {
     flexDirection: 'row',
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    gap: 12,
-  },
-  cancelButton: {
-    flex: 1,
-    height: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    justifyContent: 'center',
     alignItems: 'center',
+    gap: 10,
+    paddingTop: 18,
   },
-  cancelText: {
+  secondaryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 50,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+  },
+  secondaryText: {
     fontSize: 16,
     fontWeight: '600',
   },
-  insertButton: {
-    flex: 1,
-    height: 48,
-    borderRadius: 12,
-    justifyContent: 'center',
+  iconOnlyButton: {
+    width: 50,
+    height: 50,
+    borderRadius: 14,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  insertText: {
-    fontSize: 16,
-    fontWeight: '600',
+  primaryButton: {
+    flex: 1,
+    height: 50,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryText: {
     color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '600',
   },
 });

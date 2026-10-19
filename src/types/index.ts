@@ -4,6 +4,8 @@ export interface Note {
   content: string;
   createdAt: string;
   updatedAt: string;
+  /** 1 when pinned to the top of the list */
+  pinned?: number;
 }
 
 export interface CachedVerse {
@@ -26,7 +28,13 @@ export type ThemeColors = {
   textSecondary: string;
   separator: string;
   accent: string;
+  /** Gold that stays readable as text on the background */
+  accentText: string;
   accentLight: string;
+  /** Raised surfaces: sheets, grouped list rows */
+  elevated: string;
+  /** Subtle control fills: segmented controls, chips */
+  fill: string;
   danger: string;
   toolbar: string;
 };

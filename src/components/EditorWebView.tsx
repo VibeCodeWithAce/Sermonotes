@@ -3,7 +3,6 @@ import { StyleSheet } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { ThemeColors } from '../types';
 import { generateEditorHtml } from '../editor/editorHtml';
-import { BIBLE_BOOKS } from '../constants/books';
 
 export interface ActiveMarks {
   bold: boolean;
@@ -89,8 +88,8 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
         textColor: colors.text,
         backgroundColor: colors.background,
         placeholderColor: colors.textSecondary,
+        accentTextColor: colors.accentText,
         fontSize,
-        booksData: JSON.stringify(BIBLE_BOOKS),
       })
     );
 
@@ -101,8 +100,9 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
         text: colors.text,
         background: colors.background,
         placeholder: colors.textSecondary,
+        accentText: colors.accentText,
       });
-    }, [colors.text, colors.background, colors.textSecondary, sendCommand]);
+    }, [colors.text, colors.background, colors.textSecondary, colors.accentText, sendCommand]);
 
     useEffect(() => {
       if (!readyRef.current) return;
