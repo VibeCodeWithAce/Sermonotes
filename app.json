@@ -20,8 +20,9 @@
       "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png",
-        "backgroundColor": "#17140F"
+        "backgroundColor": "#A83530"
       },
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
