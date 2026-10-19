@@ -185,7 +185,23 @@ export default function NoteEditorScreen() {
     tappedEndPosRef.current = endPos;
     editorRef.current?.blur();
     Keyboard.dismiss();
-    setVerseSheetVisible(true);
+
+    // The keyboard always sits above the app on iOS, so wait for it to finish
+    // closing before the verse sheet slides up
+    if (!Keyboard.isVisible()) {
+      setVerseSheetVisible(true);
+      return;
+    }
+    let shown = false;
+    const show = () => {
+      if (shown) return;
+      shown = true;
+      sub.remove();
+      clearTimeout(fallback);
+      setVerseSheetVisible(true);
+    };
+    const sub = Keyboard.addListener('keyboardDidHide', show);
+    const fallback = setTimeout(show, 700);
   }, []);
 
   const handleVerseInsert = useCallback(

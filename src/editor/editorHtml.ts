@@ -147,7 +147,12 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
           if (window.__editor) window.__editor.commands.focus('start');
         }
       });
-      titleEl.addEventListener('focus', function() { post({ type: 'title-focus' }); });
+      titleEl.addEventListener('focus', function() {
+        // iOS may nudge the page when the keyboard opens; keep the title fully visible
+        setTimeout(function() { if (document.activeElement === titleEl) window.scrollTo(0, 0); }, 50);
+        setTimeout(function() { if (document.activeElement === titleEl) window.scrollTo(0, 0); }, 350);
+        post({ type: 'title-focus' });
+      });
 
       try {
         var Editor = window.__TiptapEditor;
@@ -328,13 +333,16 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
               editor.commands.focus('end');
               break;
             case 'focus-title':
-              titleEl.focus();
+              titleEl.focus({ preventScroll: true });
+              window.scrollTo(0, 0);
               var len = titleEl.value.length;
               titleEl.setSelectionRange(len, len);
               break;
             case 'blur':
               editor.commands.blur();
               titleEl.blur();
+              if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+              try { window.getSelection().removeAllRanges(); } catch (e) {}
               break;
             case 'set-theme':
               var root = document.documentElement.style;
@@ -401,6 +409,11 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
             lastVVHeight = newHeight;
             if (kbOpened) {
               setTimeout(function() {
+                if (document.activeElement === titleEl) {
+                  window.scrollTo(0, 0);
+                  return;
+                }
+                if (!editor.isFocused) return;
                 var sel = window.getSelection();
                 if (sel && sel.rangeCount > 0) {
                   var range = sel.getRangeAt(0);
@@ -417,6 +430,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
 
         // Also scroll cursor into view on every selection change while keyboard is up
         editor.on('selectionUpdate', function() {
+          if (document.activeElement === titleEl || !editor.isFocused) return;
           if (window.visualViewport && window.visualViewport.height < window.innerHeight - 50) {
             setTimeout(function() {
               var sel = window.getSelection();
