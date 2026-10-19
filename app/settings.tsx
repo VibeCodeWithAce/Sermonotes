@@ -217,6 +217,19 @@ export default function SettingsScreen() {
         <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>About</Text>
         <View style={[styles.section, { backgroundColor: colors.background }]}>
           <SettingsRow
+            icon="book"
+            iconBg={colors.accent}
+            label="Show Welcome Screen"
+            colors={colors}
+            trailing="chevronRight"
+            onPress={async () => {
+              haptic.selection();
+              await updateSetting('onboarded', '0');
+              router.back();
+            }}
+          />
+          <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
+          <SettingsRow
             icon="info"
             iconBg="#8E8E93"
             label="Scriptures"
