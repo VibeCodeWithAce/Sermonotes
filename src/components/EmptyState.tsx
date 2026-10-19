@@ -1,19 +1,35 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { ThemeColors } from '../types';
+import { Icon } from './Icon';
 
 interface Props {
   colors: ThemeColors;
+  onCreate?: () => void;
 }
 
-export function EmptyState({ colors }: Props) {
+export function EmptyState({ colors, onCreate }: Props) {
   return (
     <View style={styles.container}>
-      <Text style={[styles.icon, { color: colors.textSecondary }]}>📝</Text>
-      <Text style={[styles.title, { color: colors.textSecondary }]}>No Notes</Text>
+      <View style={[styles.iconCircle, { backgroundColor: colors.accentLight }]}>
+        <Icon name="book" size={34} color={colors.accent} />
+      </View>
+      <Text style={[styles.title, { color: colors.text }]}>Start your first note</Text>
       <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-        Tap the compose button to create your first note
+        Capture the sermon as it happens. Type any verse, like John 3:16, and tap it to bring in the scripture.
       </Text>
+      {onCreate && (
+        <Pressable
+          onPress={onCreate}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.button,
+            { backgroundColor: colors.accent, opacity: pressed ? 0.8 : 1 },
+          ]}
+        >
+          <Text style={styles.buttonText}>New note</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -24,20 +40,38 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 40,
-    paddingBottom: 100,
+    paddingBottom: 120,
   },
-  icon: {
-    fontSize: 48,
-    marginBottom: 16,
+  iconCircle: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 20,
   },
   title: {
-    fontSize: 20,
-    fontWeight: '600',
+    fontSize: 22,
+    fontWeight: '700',
     marginBottom: 8,
+    textAlign: 'center',
   },
   subtitle: {
     fontSize: 15,
     textAlign: 'center',
-    lineHeight: 20,
+    lineHeight: 21,
+    marginBottom: 24,
+  },
+  button: {
+    paddingHorizontal: 22,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
   },
 });

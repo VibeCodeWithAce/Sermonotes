@@ -49,11 +49,30 @@ const VerseReference = Mark.create({
             const marks = resolved.marks();
             const verseMark = marks.find((m) => m.type.name === 'verseReference');
             if (verseMark) {
+              // Find where this exact tapped reference ends, so an inserted
+              // verse lands after it (not after an earlier duplicate)
+              let endPos = null;
+              const parent = resolved.parent;
+              const parentStart = resolved.start();
+              parent.forEach((child, offset) => {
+                const from = parentStart + offset;
+                const to = from + child.nodeSize;
+                if (
+                  endPos === null &&
+                  child.isText &&
+                  from <= pos &&
+                  pos <= to &&
+                  verseMark.isInSet(child.marks)
+                ) {
+                  endPos = to;
+                }
+              });
               try {
                 window.ReactNativeWebView.postMessage(
                   JSON.stringify({
                     type: 'verse-tap',
                     reference: verseMark.attrs.reference,
+                    endPos: endPos,
                   })
                 );
               } catch (e) {}

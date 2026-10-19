@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
-  TextInput,
   StyleSheet,
   Text,
   Pressable,
@@ -12,14 +11,19 @@ import {
   Animated,
   Modal,
   Share,
+  ActionSheetIOS,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useApp } from '../../src/context/AppContext';
 import { EditorWebView, EditorWebViewRef, ActiveMarks } from '../../src/components/EditorWebView';
 import { EditorToolbar } from '../../src/components/EditorToolbar';
 import { VerseSheet } from '../../src/components/VerseSheet';
-import { isHtmlContent, plainTextToHtml, htmlToPlainText } from '../../src/utils/htmlHelpers';
+import { Icon } from '../../src/components/Icon';
+import { IconButton } from '../../src/components/IconButton';
+import { haptic } from '../../src/utils/haptics';
+import { isHtmlContent, plainTextToHtml, htmlToPlainText, stripHtml } from '../../src/utils/htmlHelpers';
 
 const FONT_SIZE_MAP: Record<string, number> = {
   small: 15,
@@ -35,100 +39,110 @@ const defaultMarks: ActiveMarks = {
   orderedList: false,
 };
 
+const AUTOSAVE_DELAY = 1200;
+
+function toInitialHtml(content: string): string {
+  if (!content) return '';
+  if (isHtmlContent(content)) return content;
+  // Legacy: content was "title\nbody" plain text
+  const idx = content.indexOf('\n');
+  const body = idx === -1 ? '' : content.substring(idx + 1);
+  return body ? plainTextToHtml(body) : '';
+}
+
+function isEmptyNote(title: string, html: string) {
+  return !title.trim() && !stripHtml(html).trim();
+}
+
 export default function NoteEditorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, colors, updateNote, deleteNote, getDb } = useApp();
+  const { state, colors, isDark, updateNote, deleteNote, getDb } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const note = state.notes.find((n) => n.id === id);
 
-  // Parse initial content — handle legacy plain text and new HTML
-  const getInitialHtml = useCallback((): string => {
-    const content = note?.content ?? '';
-    if (!content) return '';
-    if (isHtmlContent(content)) return content;
-    // Legacy: content was "title\nbody" plain text
-    const idx = content.indexOf('\n');
-    const body = idx === -1 ? '' : content.substring(idx + 1);
-    return body ? plainTextToHtml(body) : '';
-  }, [note?.content]);
+  const [initialHtml] = useState(() => toInitialHtml(note?.content ?? ''));
+  const [initialTitle] = useState(() => note?.title ?? '');
+  const [isNewNote] = useState(() => !note?.title && !note?.content);
 
-  const [title, setTitle] = useState(note?.title ?? '');
   const [activeMarks, setActiveMarks] = useState<ActiveMarks>(defaultMarks);
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const [initialHtml] = useState(getInitialHtml);
   const [verseSheetVisible, setVerseSheetVisible] = useState(false);
   const [tappedReference, setTappedReference] = useState('');
   const [menuVisible, setMenuVisible] = useState(false);
 
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const titleInputRef = useRef<TextInput>(null);
-  const editorRef = useRef<EditorWebViewRef>(null);
-  const titleRef = useRef(title);
+  const titleRef = useRef(initialTitle);
   const bodyHtmlRef = useRef(initialHtml);
-  const saveVersionRef = useRef(0);
-  const [saveVersion, setSaveVersion] = useState(0);
+  const tappedEndPosRef = useRef<number | null>(null);
+  const dirtyRef = useRef(false);
+  const deletedRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedAnim = useRef(new Animated.Value(0)).current;
+  const editorRef = useRef<EditorWebViewRef>(null);
 
-  titleRef.current = title;
+  const flushSave = useCallback(async () => {
+    if (!id || deletedRef.current || !dirtyRef.current) return;
+    dirtyRef.current = false;
+    await updateNote(id, bodyHtmlRef.current, titleRef.current.trim().substring(0, 100));
+  }, [id, updateNote]);
 
-  const handleContentChange = useCallback((html: string) => {
-    bodyHtmlRef.current = html;
-    setSaveVersion((v) => v + 1);
-  }, []);
+  const showSaved = useCallback(() => {
+    savedAnim.stopAnimation();
+    Animated.sequence([
+      Animated.timing(savedAnim, { toValue: 1, duration: 180, useNativeDriver: true }),
+      Animated.delay(1200),
+      Animated.timing(savedAnim, { toValue: 0, duration: 300, useNativeDriver: true }),
+    ]).start();
+  }, [savedAnim]);
 
-  const handleActiveMarksChange = useCallback((marks: ActiveMarks) => {
-    setActiveMarks(marks);
-  }, []);
-
-  // Autosave with 2s debounce
-  useEffect(() => {
-    if (!id) return;
-    // Skip initial render
-    if (saveVersion === 0 && title === (note?.title ?? '')) return;
-
-    setSaveStatus('saving');
+  // Only save when something actually changed
+  const scheduleSave = useCallback(() => {
+    dirtyRef.current = true;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-
     saveTimerRef.current = setTimeout(async () => {
-      await updateNote(id, bodyHtmlRef.current, titleRef.current.trim().substring(0, 100));
-      setSaveStatus('saved');
-      Animated.sequence([
-        Animated.timing(fadeAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
-        Animated.delay(1500),
-        Animated.timing(fadeAnim, { toValue: 0, duration: 300, useNativeDriver: true }),
-      ]).start(() => setSaveStatus('idle'));
-    }, 2000);
+      await flushSave();
+      showSaved();
+    }, AUTOSAVE_DELAY);
+  }, [flushSave, showSaved]);
 
+  const handleContentChange = useCallback(
+    (html: string) => {
+      bodyHtmlRef.current = html;
+      scheduleSave();
+    },
+    [scheduleSave]
+  );
+
+  const handleTitleChange = useCallback(
+    (title: string) => {
+      titleRef.current = title;
+      scheduleSave();
+    },
+    [scheduleSave]
+  );
+
+  // On leave: save pending edits, or discard a note that was never written in
+  useEffect(() => {
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    };
-  }, [title, saveVersion, id]);
-
-  // Save on unmount
-  useEffect(() => {
-    return () => {
-      if (id) {
+      if (!id || deletedRef.current) return;
+      if (isEmptyNote(titleRef.current, bodyHtmlRef.current)) {
+        deleteNote(id);
+      } else if (dirtyRef.current) {
         updateNote(id, bodyHtmlRef.current, titleRef.current.trim().substring(0, 100));
       }
     };
-  }, [id]);
-
-  // Focus title for new notes
-  useEffect(() => {
-    if (!note?.content && !note?.title) {
-      setTimeout(() => titleInputRef.current?.focus(), 100);
-    }
-  }, []);
+  }, [id, deleteNote, updateNote]);
 
   const handleDelete = useCallback(() => {
-    Alert.alert('Delete Note', 'Are you sure you want to delete this note?', [
+    haptic.warning();
+    Alert.alert('Delete note?', 'This note will be permanently deleted.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
+          deletedRef.current = true;
           await deleteNote(id!);
           router.back();
         },
@@ -138,59 +152,65 @@ export default function NoteEditorScreen() {
 
   const handleShare = useCallback(async () => {
     const body = htmlToPlainText(bodyHtmlRef.current);
-    const shareText = titleRef.current
-      ? titleRef.current + '\n\n' + body
-      : body;
+    const title = titleRef.current.trim();
     try {
-      await Share.share({ message: shareText });
-    } catch (_) {}
+      await Share.share({ message: title ? `${title}\n\n${body}` : body });
+    } catch {}
   }, []);
 
   const handleMenu = useCallback(() => {
+    Keyboard.dismiss();
+    editorRef.current?.blur();
     if (Platform.OS === 'ios') {
-      Alert.alert('Options', undefined, [
-        { text: 'Share Note', onPress: handleShare },
-        { text: 'Delete Note', style: 'destructive', onPress: handleDelete },
-        { text: 'Cancel', style: 'cancel' },
-      ]);
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: ['Share Note', 'Delete Note', 'Cancel'],
+          destructiveButtonIndex: 1,
+          cancelButtonIndex: 2,
+          tintColor: colors.accent,
+        },
+        (index) => {
+          if (index === 0) handleShare();
+          if (index === 1) handleDelete();
+        }
+      );
     } else {
       setMenuVisible(true);
     }
-  }, [handleDelete, handleShare]);
+  }, [handleDelete, handleShare, colors.accent]);
 
-  const handleVerseTap = useCallback((reference: string) => {
+  const handleVerseTap = useCallback((reference: string, endPos: number | null) => {
+    haptic.tap();
     setTappedReference(reference);
-    // Blur the WebView editor to dismiss the keyboard
+    tappedEndPosRef.current = endPos;
     editorRef.current?.blur();
-    Keyboard.dismiss(); // Also dismiss any native keyboard (title input)
-    setTimeout(() => {
-      setVerseSheetVisible(true);
-    }, 400);
+    Keyboard.dismiss();
+    setVerseSheetVisible(true);
   }, []);
 
   const handleVerseInsert = useCallback(
     (reference: string, text: string, translation: string) => {
+      haptic.success();
       setVerseSheetVisible(false);
-      setTimeout(() => {
-        editorRef.current?.insertVerseText(reference, text, translation);
-        editorRef.current?.focus();
-      }, 400);
+      editorRef.current?.insertVerseText(reference, text, translation, tappedEndPosRef.current);
     },
     []
   );
 
   const handleVerseClose = useCallback(() => {
     setVerseSheetVisible(false);
-    setTimeout(() => {
-      editorRef.current?.focus();
-    }, 400);
   }, []);
+
+  const handleBack = useCallback(() => {
+    flushSave();
+    router.back();
+  }, [flushSave, router]);
 
   if (!note && state.dbReady) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Text style={{ color: colors.textSecondary, textAlign: 'center', marginTop: 40 }}>
-          Note not found.
+        <Text style={{ color: colors.textSecondary, textAlign: 'center', marginTop: 80 }}>
+          This note no longer exists.
         </Text>
       </View>
     );
@@ -201,60 +221,58 @@ export default function NoteEditorScreen() {
       style={[styles.container, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+
       {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Text style={[styles.backButton, { color: colors.accent }]}>← Notes</Text>
+      <View style={[styles.header, { paddingTop: insets.top + 2 }]}>
+        <Pressable
+          onPress={handleBack}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Back to notes"
+          style={({ pressed }) => [styles.backButton, { opacity: pressed ? 0.45 : 1 }]}
+        >
+          <Icon name="back" size={22} color={colors.accent} weight="semibold" />
+          <Text style={[styles.backLabel, { color: colors.accent }]}>Notes</Text>
         </Pressable>
+
         <View style={styles.headerRight}>
-          <Animated.Text
-            style={[styles.savedIndicator, { color: colors.textSecondary, opacity: fadeAnim }]}
+          <Animated.View
+            style={[styles.savedIndicator, { opacity: savedAnim }]}
+            pointerEvents="none"
           >
-            Saved ✓
-          </Animated.Text>
-          <Pressable onPress={() => editorRef.current?.undo()} hitSlop={8} style={[styles.undoButton, { backgroundColor: colors.toolbar }]}>
-            <Text style={[styles.undoArrow, { color: colors.text }]}>{'\u21A9\uFE0E'}</Text>
-          </Pressable>
-          <Pressable onPress={handleMenu} hitSlop={8}>
-            <Text style={[styles.menuButton, { color: colors.textSecondary }]}>⋮</Text>
-          </Pressable>
+            <Icon name="check" size={13} color={colors.textSecondary} weight="semibold" />
+            <Text style={[styles.savedText, { color: colors.textSecondary }]}>Saved</Text>
+          </Animated.View>
+          <IconButton
+            name="undo"
+            color={colors.accent}
+            accessibilityLabel="Undo"
+            onPress={() => editorRef.current?.undo()}
+          />
+          <IconButton
+            name="more"
+            color={colors.accent}
+            accessibilityLabel="More options"
+            onPress={handleMenu}
+          />
         </View>
       </View>
 
-      {/* Title */}
-      <TextInput
-        ref={titleInputRef}
-        style={[styles.titleInput, { color: colors.text }]}
-        value={title}
-        onChangeText={(text) => {
-          // Intercept newlines — move focus to editor instead
-          if (text.includes('\n')) {
-            editorRef.current?.focus();
-            return;
-          }
-          setTitle(text);
-        }}
-        placeholder="Title"
-        placeholderTextColor={colors.textSecondary}
-        multiline
-        blurOnSubmit
-        onSubmitEditing={() => editorRef.current?.focus()}
-        autoCorrect
-        autoCapitalize="sentences"
-      />
-
-      {/* TipTap Editor */}
+      {/* Title + body live together in the editor so they scroll as one page */}
       <EditorWebView
         ref={editorRef}
         initialContent={initialHtml}
+        initialTitle={initialTitle}
+        autoFocusTitle={isNewNote}
         colors={colors}
         fontSize={FONT_SIZE_MAP[state.settings.fontSize] ?? 17}
         onContentChange={handleContentChange}
-        onActiveMarksChange={handleActiveMarksChange}
+        onTitleChange={handleTitleChange}
+        onActiveMarksChange={setActiveMarks}
         onVerseTap={handleVerseTap}
       />
 
-      {/* Toolbar */}
       <EditorToolbar
         activeMarks={activeMarks}
         colors={colors}
@@ -277,29 +295,32 @@ export default function NoteEditorScreen() {
             <View style={[styles.menuDropdown, { backgroundColor: colors.secondaryBg }]}>
               <Pressable
                 style={styles.menuItem}
+                android_ripple={{ color: colors.separator }}
                 onPress={() => {
                   setMenuVisible(false);
                   handleShare();
                 }}
               >
-                <Text style={[styles.menuItemText, { color: colors.text }]}>Share Note</Text>
+                <Icon name="share" size={20} color={colors.text} />
+                <Text style={[styles.menuItemText, { color: colors.text }]}>Share note</Text>
               </Pressable>
               <View style={[styles.menuDivider, { backgroundColor: colors.separator }]} />
               <Pressable
                 style={styles.menuItem}
+                android_ripple={{ color: colors.separator }}
                 onPress={() => {
                   setMenuVisible(false);
                   handleDelete();
                 }}
               >
-                <Text style={[styles.menuItemText, { color: colors.danger }]}>Delete Note</Text>
+                <Icon name="trash" size={20} color={colors.danger} />
+                <Text style={[styles.menuItemText, { color: colors.danger }]}>Delete note</Text>
               </Pressable>
             </View>
           </Pressable>
         </Modal>
       )}
 
-      {/* Verse Sheet */}
       {getDb() && (
         <VerseSheet
           visible={verseSheetVisible}
@@ -323,61 +344,51 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingLeft: 8,
+    paddingRight: 6,
+    paddingBottom: 2,
   },
   backButton: {
-    fontSize: 21,
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    paddingRight: 8,
+    gap: 2,
+  },
+  backLabel: {
+    fontSize: 17,
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
   },
   savedIndicator: {
-    fontSize: 18,
-  },
-  undoButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
+    marginRight: 4,
   },
-  undoArrow: {
-    fontSize: 20,
-    marginTop: -1,
-  },
-  menuButton: {
-    fontSize: 28,
-    fontWeight: '700',
-  },
-  titleInput: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 4,
-    fontSize: 27,
-    fontWeight: '700',
+  savedText: {
+    fontSize: 13,
   },
   menuOverlay: {
     flex: 1,
     justifyContent: 'flex-start',
     alignItems: 'flex-end',
     paddingTop: 80,
-    paddingRight: 16,
+    paddingRight: 12,
   },
   menuDropdown: {
-    borderRadius: 12,
-    minWidth: 180,
+    borderRadius: 14,
+    minWidth: 200,
     elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
     overflow: 'hidden',
   },
   menuItem: {
-    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 18,
     paddingVertical: 14,
   },
   menuItemText: {

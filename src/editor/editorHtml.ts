@@ -2,6 +2,7 @@ import { TIPTAP_BUNDLE } from './tiptap-bundle';
 
 interface EditorHtmlOptions {
   initialContent: string;
+  initialTitle?: string;
   textColor: string;
   backgroundColor: string;
   placeholderColor: string;
@@ -12,6 +13,7 @@ interface EditorHtmlOptions {
 export function generateEditorHtml(options: EditorHtmlOptions): string {
   const {
     initialContent,
+    initialTitle = '',
     textColor,
     backgroundColor,
     placeholderColor,
@@ -20,6 +22,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
   } = options;
 
   const escapedContent = JSON.stringify(initialContent);
+  const escapedTitle = JSON.stringify(initialTitle);
 
   return `<!DOCTYPE html>
 <html>
@@ -27,34 +30,62 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <style>
+    :root {
+      --text: ${textColor};
+      --bg: ${backgroundColor};
+      --placeholder: ${placeholderColor};
+      --font-size: ${fontSize}px;
+      --accent: #C9A86C;
+    }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
-      height: 100%;
-      background: ${backgroundColor};
+      min-height: 100%;
+      background: var(--bg);
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-      font-size: ${fontSize}px;
+      font-size: var(--font-size);
       line-height: 1.5;
-      color: ${textColor};
-      padding: 4px 0;
+      color: var(--text);
+      padding: 0 0 120px 0;
       -webkit-overflow-scrolling: touch;
       -webkit-tap-highlight-color: transparent;
+      -webkit-text-size-adjust: 100%;
+      caret-color: var(--accent);
     }
+    ::selection { background: rgba(201, 168, 108, 0.35); }
+    #title {
+      display: block;
+      width: 100%;
+      border: none;
+      outline: none;
+      resize: none;
+      overflow: hidden;
+      background: transparent;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.3px;
+      padding: 8px 16px 10px;
+      caret-color: var(--accent);
+    }
+    #title::placeholder { color: var(--placeholder); opacity: 1; }
     #editor {
-      min-height: 100%;
+      min-height: 60vh;
     }
     .ProseMirror {
       outline: none;
-      min-height: 300px;
-      padding: 4px 16px;
+      min-height: 60vh;
+      padding: 0 16px 4px;
     }
     .ProseMirror p {
       margin: 0 0 2px 0;
     }
     .ProseMirror p.is-editor-empty:first-child::before {
       content: attr(data-placeholder);
-      color: ${placeholderColor};
+      color: var(--placeholder);
       pointer-events: none;
       float: left;
       height: 0;
@@ -69,11 +100,12 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
     .ProseMirror li p {
       margin: 0;
     }
+    .ProseMirror li::marker { color: var(--accent); }
     .ProseMirror strong { font-weight: 700; }
     .ProseMirror em { font-style: italic; }
     .ProseMirror u { text-decoration: underline; }
     .ProseMirror blockquote {
-      border-left: 3px solid #C9A86C;
+      border-left: 3px solid var(--accent);
       padding-left: 12px;
       margin: 8px 0;
       opacity: 0.85;
@@ -81,6 +113,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
   </style>
 </head>
 <body>
+  <textarea id="title" rows="1" placeholder="Title" maxlength="100" autocapitalize="sentences" spellcheck="true"></textarea>
   <div id="editor"></div>
 
   <script>${TIPTAP_BUNDLE}</script>
@@ -92,6 +125,29 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
           window.ReactNativeWebView.postMessage(JSON.stringify(msg));
         } catch(e) {}
       }
+
+      // === Title field (scrolls together with the note body) ===
+      var titleEl = document.getElementById('title');
+      titleEl.value = ${escapedTitle};
+      function resizeTitle() {
+        titleEl.style.height = 'auto';
+        titleEl.style.height = titleEl.scrollHeight + 'px';
+      }
+      resizeTitle();
+      titleEl.addEventListener('input', function() {
+        if (titleEl.value.indexOf('\\n') !== -1) {
+          titleEl.value = titleEl.value.replace(/\\n/g, ' ');
+        }
+        resizeTitle();
+        post({ type: 'title-change', title: titleEl.value });
+      });
+      titleEl.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (window.__editor) window.__editor.commands.focus('start');
+        }
+      });
+      titleEl.addEventListener('focus', function() { post({ type: 'title-focus' }); });
 
       try {
         var Editor = window.__TiptapEditor;
@@ -108,6 +164,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
               codeBlock: false,
               code: false,
               horizontalRule: false,
+              underline: false,
             }),
             Underline,
             Placeholder.configure({
@@ -146,6 +203,8 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
             post({ type: 'editor-blur' });
           },
         });
+
+        window.__editor = editor;
 
         function postMarks() {
           post({
@@ -268,8 +327,23 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
             case 'focus':
               editor.commands.focus('end');
               break;
+            case 'focus-title':
+              titleEl.focus();
+              var len = titleEl.value.length;
+              titleEl.setSelectionRange(len, len);
+              break;
             case 'blur':
               editor.commands.blur();
+              titleEl.blur();
+              break;
+            case 'set-theme':
+              var root = document.documentElement.style;
+              root.setProperty('--text', cmd.text);
+              root.setProperty('--bg', cmd.background);
+              root.setProperty('--placeholder', cmd.placeholder);
+              break;
+            case 'set-font-size':
+              document.documentElement.style.setProperty('--font-size', cmd.size + 'px');
               break;
             case 'get-content':
               post({ type: 'content-response', html: editor.getHTML() });
@@ -278,20 +352,31 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
               editor.chain().focus().undo().run();
               break;
             case 'insert-verse-text':
-              // Find the verseReference mark matching cmd.reference and insert text after it
-              var found = false;
               var insertEndPos = null;
-              editor.state.doc.descendants(function(node, nodePos) {
-                if (found) return false;
-                if (!node.isText) return; // return undefined — keep recursing into children
-                node.marks.forEach(function(mark) {
-                  if (found) return;
-                  if (mark.type.name === 'verseReference' && mark.attrs.reference === cmd.reference) {
-                    insertEndPos = nodePos + node.nodeSize;
-                    found = true;
-                  }
+              var doc = editor.state.doc;
+              // Prefer the exact reference the user tapped
+              if (typeof cmd.endPos === 'number' && cmd.endPos > 0 && cmd.endPos <= doc.content.size) {
+                var before = doc.resolve(cmd.endPos).nodeBefore;
+                var stillThere = before && before.isText && before.marks.some(function(m) {
+                  return m.type.name === 'verseReference' && m.attrs.reference === cmd.reference;
                 });
-              });
+                if (stillThere) insertEndPos = cmd.endPos;
+              }
+              // Fall back to the first matching reference
+              if (insertEndPos === null) {
+                var found = false;
+                doc.descendants(function(node, nodePos) {
+                  if (found) return false;
+                  if (!node.isText) return;
+                  node.marks.forEach(function(mark) {
+                    if (found) return;
+                    if (mark.type.name === 'verseReference' && mark.attrs.reference === cmd.reference) {
+                      insertEndPos = nodePos + node.nodeSize;
+                      found = true;
+                    }
+                  });
+                });
+              }
               if (insertEndPos !== null) {
                 var insertText = ' - \\u201C' + cmd.text + '\\u201D (' + cmd.translation.toUpperCase() + ')';
                 var schema = editor.schema;
@@ -300,6 +385,8 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
                 isApplyingMarks = true;
                 editor.view.dispatch(editor.state.tr.insert(insertEndPos, textNode));
                 isApplyingMarks = false;
+                // Make sure the inserted verse is saved
+                post({ type: 'content-change', html: editor.getHTML() });
               }
               break;
           }
@@ -379,6 +466,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
           if (deltaY > 30) {
             isScrollDismissing = true;
             editor.commands.blur();
+            if (document.activeElement === titleEl) titleEl.blur();
           }
         }, { passive: true });
 

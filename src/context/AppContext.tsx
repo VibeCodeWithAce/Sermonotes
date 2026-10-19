@@ -4,6 +4,7 @@ import { useColorScheme } from 'react-native';
 import { Note, Settings, ThemeColors } from '../types';
 import { lightColors, darkColors } from '../constants/colors';
 import { isHtmlContent, plainTextToHtml } from '../utils/htmlHelpers';
+import { warmUpKjvDb } from '../utils/kjvDb';
 
 interface AppState {
   notes: Note[];
@@ -26,7 +27,7 @@ const initialState: AppState = {
 type Action =
   | { type: 'SET_NOTES'; notes: Note[] }
   | { type: 'ADD_NOTE'; note: Note }
-  | { type: 'UPDATE_NOTE'; note: Note }
+  | { type: 'UPDATE_NOTE'; id: string; title: string; content: string; updatedAt: string }
   | { type: 'DELETE_NOTE'; id: string }
   | { type: 'SET_SETTINGS'; settings: Settings }
   | { type: 'SET_DB_READY' };
@@ -37,11 +38,18 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, notes: action.notes };
     case 'ADD_NOTE':
       return { ...state, notes: [action.note, ...state.notes] };
-    case 'UPDATE_NOTE':
-      return {
-        ...state,
-        notes: state.notes.map((n) => (n.id === action.note.id ? action.note : n)),
+    case 'UPDATE_NOTE': {
+      const existing = state.notes.find((n) => n.id === action.id);
+      if (!existing) return state;
+      const updated: Note = {
+        ...existing,
+        title: action.title,
+        content: action.content,
+        updatedAt: action.updatedAt,
       };
+      // Most recently edited note moves to the top, like Apple Notes
+      return { ...state, notes: [updated, ...state.notes.filter((n) => n.id !== action.id)] };
+    }
     case 'DELETE_NOTE':
       return { ...state, notes: state.notes.filter((n) => n.id !== action.id) };
     case 'SET_SETTINGS':
@@ -56,6 +64,7 @@ function reducer(state: AppState, action: Action): AppState {
 interface AppContextType {
   state: AppState;
   colors: ThemeColors;
+  isDark: boolean;
   createNote: () => Promise<Note>;
   updateNote: (id: string, content: string, title: string) => Promise<void>;
   deleteNote: (id: string) => Promise<void>;
@@ -137,8 +146,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       dispatch({ type: 'SET_NOTES', notes });
       dispatch({ type: 'SET_DB_READY' });
+
+      // Prepare the offline Bible in the background so the first verse tap is instant
+      warmUpKjvDb();
     }
-    init();
+    init().catch((err) => console.error('Failed to initialise database', err));
   }, []);
 
   const loadNotes = useCallback(async () => {
@@ -174,10 +186,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       'UPDATE notes SET content = ?, title = ?, updatedAt = ? WHERE id = ?',
       [content, title, now, id]
     );
-    const row = await db.getFirstAsync<Note>('SELECT * FROM notes WHERE id = ?', [id]);
-    if (row) {
-      dispatch({ type: 'UPDATE_NOTE', note: row });
-    }
+    dispatch({ type: 'UPDATE_NOTE', id, title, content, updatedAt: now });
   }, []);
 
   const deleteNote = useCallback(async (id: string) => {
@@ -209,6 +218,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         state,
         colors,
+        isDark,
         createNote,
         updateNote,
         deleteNote,

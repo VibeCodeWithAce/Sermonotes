@@ -1,5 +1,4 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import Feather from '@expo/vector-icons/Feather';
 import {
   View,
   FlatList,
@@ -7,7 +6,6 @@ import {
   StyleSheet,
   Pressable,
   Text,
-  Alert,
   RefreshControl,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -17,10 +15,13 @@ import { useApp } from '../src/context/AppContext';
 import { NoteCard } from '../src/components/NoteCard';
 import { EmptyState } from '../src/components/EmptyState';
 import { Note } from '../src/types';
+import { Icon } from '../src/components/Icon';
+import { IconButton } from '../src/components/IconButton';
+import { haptic } from '../src/utils/haptics';
 import { isHtmlContent, stripHtml } from '../src/utils/htmlHelpers';
 
 export default function NotesListScreen() {
-  const { state, colors, createNote, deleteNote, loadNotes } = useApp();
+  const { state, colors, isDark, createNote, loadNotes } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
@@ -45,6 +46,7 @@ export default function NotesListScreen() {
   }, [loadNotes]);
 
   const handleCreate = useCallback(async () => {
+    haptic.tap();
     const note = await createNote();
     router.push(`/editor/${note.id}`);
   }, [createNote, router]);
@@ -66,46 +68,56 @@ export default function NotesListScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <StatusBar style={colors.background === '#000000' ? 'light' : 'dark'} />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
 
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+      <View style={[styles.header, { paddingTop: insets.top + 4 }]}>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Notes</Text>
-        <Pressable onPress={() => router.push('/settings')} hitSlop={8}>
-          <Feather name="settings" size={24} color={colors.textSecondary} />
-        </Pressable>
-      </View>
-
-      <View style={styles.searchContainer}>
-        <TextInput
-          style={[
-            styles.searchInput,
-            { backgroundColor: colors.secondaryBg, color: colors.text },
-          ]}
-          placeholder="Search"
-          placeholderTextColor={colors.textSecondary}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          clearButtonMode="while-editing"
-          returnKeyType="search"
+        <IconButton
+          name="settings"
+          color={colors.accent}
+          accessibilityLabel="Settings"
+          onPress={() => router.push('/settings')}
         />
       </View>
 
+      <View style={styles.searchContainer}>
+        <View style={[styles.searchField, { backgroundColor: colors.secondaryBg }]}>
+          <Icon name="search" size={16} color={colors.textSecondary} />
+          <TextInput
+            style={[styles.searchInput, { color: colors.text }]}
+            placeholder="Search"
+            placeholderTextColor={colors.textSecondary}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            clearButtonMode="while-editing"
+            returnKeyType="search"
+            selectionColor={colors.accent}
+            autoCorrect={false}
+          />
+        </View>
+      </View>
+
       {filteredNotes.length === 0 && !searchQuery ? (
-        <EmptyState colors={colors} />
+        <EmptyState colors={colors} onCreate={handleCreate} />
       ) : (
         <FlatList
           data={filteredNotes}
           renderItem={renderItem}
           keyExtractor={(item) => item.id}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />
           }
-          contentContainerStyle={filteredNotes.length === 0 ? styles.emptyList : undefined}
+          contentContainerStyle={[
+            { paddingBottom: insets.bottom + 100 },
+            filteredNotes.length === 0 && styles.emptyList,
+          ]}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             searchQuery ? (
               <View style={styles.noResults}>
                 <Text style={[styles.noResultsText, { color: colors.textSecondary }]}>
-                  No results for "{searchQuery}"
+                  No notes match “{searchQuery}”
                 </Text>
               </View>
             ) : null
@@ -115,9 +127,18 @@ export default function NotesListScreen() {
 
       <Pressable
         onPress={handleCreate}
-        style={[styles.composeButton, { backgroundColor: colors.accent, bottom: insets.bottom + 20 }]}
+        accessibilityRole="button"
+        accessibilityLabel="New note"
+        style={({ pressed }) => [
+          styles.composeButton,
+          {
+            backgroundColor: colors.accent,
+            bottom: insets.bottom + 20,
+            transform: [{ scale: pressed ? 0.94 : 1 }],
+          },
+        ]}
       >
-        <Feather name="edit" size={24} color="#FFFFFF" />
+        <Icon name="compose" size={24} color="#FFFFFF" weight="semibold" />
       </Pressable>
     </View>
   );
@@ -131,25 +152,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 8,
+    paddingLeft: 16,
+    paddingRight: 6,
+    paddingBottom: 4,
   },
   headerTitle: {
     fontSize: 34,
     fontWeight: '700',
-  },
-  headerButton: {
-    fontSize: 24,
+    letterSpacing: 0.35,
   },
   searchContainer: {
     paddingHorizontal: 16,
-    paddingBottom: 8,
+    paddingBottom: 10,
+  },
+  searchField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 38,
+    borderRadius: 11,
+    paddingHorizontal: 10,
+    gap: 6,
   },
   searchInput: {
-    height: 36,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    fontSize: 16,
+    flex: 1,
+    height: 38,
+    fontSize: 17,
+    paddingVertical: 0,
   },
   emptyList: {
     flexGrow: 1,
@@ -169,13 +197,10 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 5,
-  },
-  composeIcon: {
-    fontSize: 24,
+    shadowColor: '#8A6A2E',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 6,
   },
 });

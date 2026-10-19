@@ -13,7 +13,56 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../src/context/AppContext';
-import { Settings } from '../src/types';
+import { Settings, ThemeColors } from '../src/types';
+import { Icon, IconName } from '../src/components/Icon';
+import { haptic } from '../src/utils/haptics';
+
+function SettingsRow({
+  icon,
+  iconBg,
+  label,
+  value,
+  colors,
+  onPress,
+  destructive,
+  trailing = 'chevronUpDown',
+}: {
+  icon: IconName;
+  iconBg: string;
+  label: string;
+  value?: string;
+  colors: ThemeColors;
+  onPress?: () => void;
+  destructive?: boolean;
+  trailing?: 'chevronUpDown' | 'chevronRight' | 'none';
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      style={({ pressed }) => [
+        styles.row,
+        { backgroundColor: pressed ? colors.separator + '55' : 'transparent' },
+      ]}
+    >
+      <View style={[styles.iconTile, { backgroundColor: iconBg }]}>
+        <Icon name={icon} size={17} color="#FFFFFF" weight="medium" />
+      </View>
+      <Text style={[styles.rowLabel, { color: destructive ? colors.danger : colors.text }]}>
+        {label}
+      </Text>
+      <View style={styles.rowRight}>
+        {value ? (
+          <Text style={[styles.rowValue, { color: colors.textSecondary }]}>{value}</Text>
+        ) : null}
+        {trailing !== 'none' && (
+          <Icon name={trailing} size={13} color={colors.textSecondary} weight="semibold" />
+        )}
+      </View>
+    </Pressable>
+  );
+}
 
 const THEME_OPTIONS: { label: string; value: Settings['theme'] }[] = [
   { label: 'System', value: 'system' },
@@ -54,9 +103,10 @@ export default function SettingsScreen() {
   });
 
   const handleDeleteAll = useCallback(() => {
+    haptic.warning();
     Alert.alert(
-      'Delete All Notes',
-      'This will permanently delete all your notes. This cannot be undone.',
+      'Delete all notes?',
+      'Every note will be permanently deleted. This can\'t be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete All', style: 'destructive', onPress: deleteAllNotes },
@@ -69,9 +119,10 @@ export default function SettingsScreen() {
       if (Platform.OS === 'ios') {
         const labels = [...options.map((o) => o.label), 'Cancel'];
         ActionSheetIOS.showActionSheetWithOptions(
-          { title, options: labels, cancelButtonIndex: labels.length - 1 },
+          { title, options: labels, cancelButtonIndex: labels.length - 1, tintColor: colors.accent },
           (index) => {
             if (index < options.length) {
+              haptic.selection();
               updateSetting(key, options[index].value);
             }
           }
@@ -80,11 +131,12 @@ export default function SettingsScreen() {
         setPicker({ visible: true, title, key, options });
       }
     },
-    [updateSetting]
+    [updateSetting, colors.accent]
   );
 
   const handlePickerSelect = useCallback(
     (value: string) => {
+      haptic.selection();
       updateSetting(picker.key, value);
       setPicker((p) => ({ ...p, visible: false }));
     },
@@ -97,57 +149,85 @@ export default function SettingsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.secondaryBg }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 8, backgroundColor: colors.background }]}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Text style={[styles.backButton, { color: colors.accent }]}>← Back</Text>
+      <View style={[styles.header, { paddingTop: insets.top + 2, backgroundColor: colors.secondaryBg }]}>
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={({ pressed }) => [styles.backButton, { opacity: pressed ? 0.45 : 1 }]}
+        >
+          <Icon name="back" size={22} color={colors.accent} weight="semibold" />
+          <Text style={[styles.backLabel, { color: colors.accent }]}>Notes</Text>
         </Pressable>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Settings</Text>
-        <View style={{ width: 60 }} />
+        <View style={{ width: 80 }} />
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}>
-        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>APPEARANCE</Text>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
+        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Appearance</Text>
         <View style={[styles.section, { backgroundColor: colors.background }]}>
-          <Pressable style={styles.row} onPress={() => showPicker('Theme', 'theme', THEME_OPTIONS)}>
-            <Text style={[styles.rowLabel, { color: colors.text }]}>Theme</Text>
-            <Text style={[styles.rowValue, { color: colors.textSecondary }]}>
-              {getLabel('theme', THEME_OPTIONS)} ▼
-            </Text>
-          </Pressable>
+          <SettingsRow
+            icon="theme"
+            iconBg="#5E5CE6"
+            label="Theme"
+            value={getLabel('theme', THEME_OPTIONS)}
+            colors={colors}
+            onPress={() => showPicker('Theme', 'theme', THEME_OPTIONS)}
+          />
           <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
-          <Pressable style={styles.row} onPress={() => showPicker('Font Size', 'fontSize', FONT_SIZE_OPTIONS)}>
-            <Text style={[styles.rowLabel, { color: colors.text }]}>Font Size</Text>
-            <Text style={[styles.rowValue, { color: colors.textSecondary }]}>
-              {getLabel('fontSize', FONT_SIZE_OPTIONS)} ▼
-            </Text>
-          </Pressable>
+          <SettingsRow
+            icon="textSize"
+            iconBg="#0A84FF"
+            label="Text Size"
+            value={getLabel('fontSize', FONT_SIZE_OPTIONS)}
+            colors={colors}
+            onPress={() => showPicker('Text Size', 'fontSize', FONT_SIZE_OPTIONS)}
+          />
         </View>
 
-        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>BIBLE</Text>
+        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Bible</Text>
         <View style={[styles.section, { backgroundColor: colors.background }]}>
-          <Pressable style={styles.row} onPress={() => showPicker('Default Translation', 'defaultTranslation', TRANSLATION_OPTIONS)}>
-            <Text style={[styles.rowLabel, { color: colors.text }]}>Default Translation</Text>
-            <Text style={[styles.rowValue, { color: colors.textSecondary }]}>
-              {getLabel('defaultTranslation', TRANSLATION_OPTIONS)} ▼
-            </Text>
-          </Pressable>
+          <SettingsRow
+            icon="book"
+            iconBg={colors.accent}
+            label="Default Translation"
+            value={getLabel('defaultTranslation', TRANSLATION_OPTIONS)}
+            colors={colors}
+            onPress={() => showPicker('Default Translation', 'defaultTranslation', TRANSLATION_OPTIONS)}
+          />
+        </View>
+        <Text style={[styles.sectionFooter, { color: colors.textSecondary }]}>
+          KJV works offline. WEB and ASV need an internet connection the first time each verse is opened.
+        </Text>
+
+        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Data</Text>
+        <View style={[styles.section, { backgroundColor: colors.background }]}>
+          <SettingsRow
+            icon="trash"
+            iconBg={colors.danger}
+            label="Delete All Notes"
+            colors={colors}
+            onPress={handleDeleteAll}
+            destructive
+            trailing="none"
+          />
         </View>
 
-        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>DATA</Text>
+        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>About</Text>
         <View style={[styles.section, { backgroundColor: colors.background }]}>
-          <Pressable style={styles.row} onPress={handleDeleteAll}>
-            <Text style={[styles.rowLabel, { color: colors.danger }]}>Delete All Notes</Text>
-            <Text style={[styles.rowValue, { color: colors.textSecondary }]}>→</Text>
-          </Pressable>
+          <SettingsRow
+            icon="info"
+            iconBg="#8E8E93"
+            label="Scriptures"
+            value="Version 1.0.0"
+            colors={colors}
+            trailing="none"
+          />
         </View>
-
-        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>ABOUT</Text>
-        <View style={[styles.section, { backgroundColor: colors.background }]}>
-          <View style={styles.row}>
-            <Text style={[styles.rowLabel, { color: colors.text }]}>Scriptures</Text>
-            <Text style={[styles.rowValue, { color: colors.textSecondary }]}>v1.0.0</Text>
-          </View>
-        </View>
+        <Text style={[styles.tagline, { color: colors.textSecondary }]}>
+          Where your notes meet the Word.
+        </Text>
       </ScrollView>
 
       {/* Android picker modal */}
@@ -186,7 +266,7 @@ export default function SettingsScreen() {
                       {option.label}
                     </Text>
                     {settings[picker.key] === option.value && (
-                      <Text style={[styles.pickerCheck, { color: colors.accent }]}>✓</Text>
+                      <Icon name="check" size={20} color={colors.accent} />
                     )}
                   </Pressable>
                   {index < picker.options.length - 1 && (
@@ -219,12 +299,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingLeft: 8,
+    paddingRight: 16,
+    paddingBottom: 4,
   },
   backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    width: 80,
+    gap: 2,
+  },
+  backLabel: {
     fontSize: 17,
-    width: 60,
   },
   headerTitle: {
     fontSize: 17,
@@ -232,35 +319,58 @@ const styles = StyleSheet.create({
   },
   sectionHeader: {
     fontSize: 13,
-    fontWeight: '500',
     paddingHorizontal: 32,
     paddingTop: 24,
-    paddingBottom: 8,
+    paddingBottom: 7,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0.2,
+  },
+  sectionFooter: {
+    fontSize: 13,
+    lineHeight: 18,
+    paddingHorizontal: 32,
+    paddingTop: 7,
   },
   section: {
     marginHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: 12,
     overflow: 'hidden',
   },
   row: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    minHeight: 44,
+    paddingHorizontal: 14,
+    minHeight: 48,
+    gap: 12,
+  },
+  iconTile: {
+    width: 30,
+    height: 30,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   rowLabel: {
+    flex: 1,
     fontSize: 17,
+  },
+  rowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   rowValue: {
     fontSize: 17,
   },
   rowSeparator: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 16,
+    marginLeft: 56,
+  },
+  tagline: {
+    fontSize: 13,
+    textAlign: 'center',
+    paddingTop: 28,
+    fontStyle: 'italic',
   },
   pickerOverlay: {
     flex: 1,
@@ -297,10 +407,6 @@ const styles = StyleSheet.create({
   },
   pickerItemText: {
     fontSize: 16,
-  },
-  pickerCheck: {
-    fontSize: 16,
-    fontWeight: '600',
   },
   pickerDivider: {
     height: StyleSheet.hairlineWidth,

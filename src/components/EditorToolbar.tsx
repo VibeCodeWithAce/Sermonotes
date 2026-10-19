@@ -1,7 +1,9 @@
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Pressable, StyleSheet } from 'react-native';
 import { ActiveMarks } from './EditorWebView';
 import { ThemeColors } from '../types';
+import { Icon, IconName } from './Icon';
+import { haptic } from '../utils/haptics';
 
 interface Props {
   activeMarks: ActiveMarks;
@@ -14,30 +16,35 @@ interface Props {
 }
 
 interface ToolbarButtonProps {
+  icon: IconName;
   label: string;
   active: boolean;
-  inactiveColor: string;
+  colors: ThemeColors;
   onPress: () => void;
-  fontStyle?: 'bold' | 'italic' | 'underline';
 }
 
-const ACTIVE_BG = 'rgba(201, 168, 108, 0.25)';
-const ACTIVE_COLOR = '#C9A86C';
-
-function ToolbarButton({ label, active, inactiveColor, onPress, fontStyle }: ToolbarButtonProps) {
+function ToolbarButton({ icon, label, active, colors, onPress }: ToolbarButtonProps) {
   return (
-    <Pressable onPress={onPress} style={[styles.button, active && styles.buttonActive]}>
-      <Text
-        style={[
-          styles.buttonText,
-          { color: active ? ACTIVE_COLOR : inactiveColor },
-          fontStyle === 'bold' && { fontWeight: '700' },
-          fontStyle === 'italic' && { fontStyle: 'italic' },
-          fontStyle === 'underline' && { textDecorationLine: 'underline' },
-        ]}
-      >
-        {label}
-      </Text>
+    <Pressable
+      onPress={() => {
+        haptic.selection();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => [
+        styles.button,
+        active && { backgroundColor: colors.accentLight },
+        pressed && { opacity: 0.5 },
+      ]}
+    >
+      <Icon
+        name={icon}
+        size={20}
+        color={active ? colors.accent : colors.text}
+        weight={active ? 'semibold' : 'regular'}
+      />
     </Pressable>
   );
 }
@@ -53,12 +60,18 @@ export function EditorToolbar({
 }: Props) {
   return (
     <View style={styles.wrapper}>
-      <View style={[styles.pill, { backgroundColor: colors.toolbar }]}>
-        <ToolbarButton label="B" active={activeMarks.bold} inactiveColor={colors.text} onPress={onToggleBold} fontStyle="bold" />
-        <ToolbarButton label="I" active={activeMarks.italic} inactiveColor={colors.text} onPress={onToggleItalic} fontStyle="italic" />
-        <ToolbarButton label="U" active={activeMarks.underline} inactiveColor={colors.text} onPress={onToggleUnderline} fontStyle="underline" />
-        <ToolbarButton label="•" active={activeMarks.bulletList} inactiveColor={colors.text} onPress={onToggleBulletList} />
-        <ToolbarButton label="1." active={activeMarks.orderedList} inactiveColor={colors.text} onPress={onToggleOrderedList} />
+      <View
+        style={[
+          styles.pill,
+          { backgroundColor: colors.toolbar, borderColor: colors.separator },
+        ]}
+      >
+        <ToolbarButton icon="bold" label="Bold" active={activeMarks.bold} colors={colors} onPress={onToggleBold} />
+        <ToolbarButton icon="italic" label="Italic" active={activeMarks.italic} colors={colors} onPress={onToggleItalic} />
+        <ToolbarButton icon="underline" label="Underline" active={activeMarks.underline} colors={colors} onPress={onToggleUnderline} />
+        <View style={[styles.divider, { backgroundColor: colors.separator }]} />
+        <ToolbarButton icon="bulletList" label="Bulleted list" active={activeMarks.bulletList} colors={colors} onPress={onToggleBulletList} />
+        <ToolbarButton icon="orderedList" label="Numbered list" active={activeMarks.orderedList} colors={colors} onPress={onToggleOrderedList} />
       </View>
     </View>
   );
@@ -67,35 +80,34 @@ export function EditorToolbar({
 const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'center',
-    paddingTop: 7,
-    paddingBottom: 7,
-    backgroundColor: 'transparent',
+    paddingTop: 6,
+    paddingBottom: 8,
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-evenly',
-    borderRadius: 28,
-    height: 56,
-    paddingHorizontal: 12,
-    width: '85%',
+    borderRadius: 26,
+    height: 52,
+    paddingHorizontal: 8,
+    width: '88%',
+    maxWidth: 420,
+    borderWidth: StyleSheet.hairlineWidth,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 6,
   },
   button: {
-    width: 40,
+    width: 44,
     height: 40,
     borderRadius: 20,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  buttonActive: {
-    backgroundColor: ACTIVE_BG,
-  },
-  buttonText: {
-    fontSize: 18,
+  divider: {
+    width: StyleSheet.hairlineWidth,
+    height: 22,
   },
 });

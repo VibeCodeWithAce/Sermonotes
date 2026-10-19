@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, forwardRef, useImperativeHandle, useMemo } from 'react';
+import React, { useRef, useCallback, forwardRef, useImperativeHandle, useState, useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { ThemeColors } from '../types';
@@ -20,95 +20,142 @@ export interface EditorWebViewRef {
   toggleBulletList: () => void;
   toggleOrderedList: () => void;
   focus: () => void;
+  focusTitle: () => void;
   blur: () => void;
   undo: () => void;
-  insertVerseText: (reference: string, text: string, translation: string) => void;
+  insertVerseText: (reference: string, text: string, translation: string, endPos?: number | null) => void;
 }
 
 interface Props {
   initialContent: string;
+  initialTitle: string;
   colors: ThemeColors;
   fontSize?: number;
+  autoFocusTitle?: boolean;
   onContentChange: (html: string) => void;
+  onTitleChange: (title: string) => void;
   onActiveMarksChange: (marks: ActiveMarks) => void;
-  onVerseTap?: (reference: string) => void;
+  onVerseTap?: (reference: string, endPos: number | null) => void;
 }
 
 export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
-  ({ initialContent, colors, fontSize, onContentChange, onActiveMarksChange, onVerseTap }, ref) => {
+  (
+    {
+      initialContent,
+      initialTitle,
+      colors,
+      fontSize = 17,
+      autoFocusTitle,
+      onContentChange,
+      onTitleChange,
+      onActiveMarksChange,
+      onVerseTap,
+    },
+    ref
+  ) => {
     const webViewRef = useRef<WebView>(null);
+    const readyRef = useRef(false);
 
     const sendCommand = useCallback((cmd: object) => {
       webViewRef.current?.injectJavaScript(
-        `window.executeCommand(${JSON.stringify(cmd)}); true;`
+        `window.executeCommand && window.executeCommand(${JSON.stringify(cmd)}); true;`
       );
     }, []);
 
-    useImperativeHandle(ref, () => ({
-      toggleBold: () => sendCommand({ type: 'toggle-bold' }),
-      toggleItalic: () => sendCommand({ type: 'toggle-italic' }),
-      toggleUnderline: () => sendCommand({ type: 'toggle-underline' }),
-      toggleBulletList: () => sendCommand({ type: 'toggle-bullet-list' }),
-      toggleOrderedList: () => sendCommand({ type: 'toggle-ordered-list' }),
-      focus: () => sendCommand({ type: 'focus' }),
-      blur: () => sendCommand({ type: 'blur' }),
-      undo: () => sendCommand({ type: 'undo' }),
-      insertVerseText: (reference: string, text: string, translation: string) =>
-        sendCommand({ type: 'insert-verse-text', reference, text, translation }),
-    }), [sendCommand]);
+    useImperativeHandle(
+      ref,
+      () => ({
+        toggleBold: () => sendCommand({ type: 'toggle-bold' }),
+        toggleItalic: () => sendCommand({ type: 'toggle-italic' }),
+        toggleUnderline: () => sendCommand({ type: 'toggle-underline' }),
+        toggleBulletList: () => sendCommand({ type: 'toggle-bullet-list' }),
+        toggleOrderedList: () => sendCommand({ type: 'toggle-ordered-list' }),
+        focus: () => sendCommand({ type: 'focus' }),
+        focusTitle: () => sendCommand({ type: 'focus-title' }),
+        blur: () => sendCommand({ type: 'blur' }),
+        undo: () => sendCommand({ type: 'undo' }),
+        insertVerseText: (reference, text, translation, endPos) =>
+          sendCommand({ type: 'insert-verse-text', reference, text, translation, endPos }),
+      }),
+      [sendCommand]
+    );
 
-    const handleMessage = useCallback((event: WebViewMessageEvent) => {
-      try {
-        const msg = JSON.parse(event.nativeEvent.data);
+    // Build the page once. Theme and font size changes are applied live below,
+    // so the editor never reloads (and never loses the cursor) mid-note.
+    const [html] = useState(() =>
+      generateEditorHtml({
+        initialContent,
+        initialTitle,
+        textColor: colors.text,
+        backgroundColor: colors.background,
+        placeholderColor: colors.textSecondary,
+        fontSize,
+        booksData: JSON.stringify(BIBLE_BOOKS),
+      })
+    );
+
+    useEffect(() => {
+      if (!readyRef.current) return;
+      sendCommand({
+        type: 'set-theme',
+        text: colors.text,
+        background: colors.background,
+        placeholder: colors.textSecondary,
+      });
+    }, [colors.text, colors.background, colors.textSecondary, sendCommand]);
+
+    useEffect(() => {
+      if (!readyRef.current) return;
+      sendCommand({ type: 'set-font-size', size: fontSize });
+    }, [fontSize, sendCommand]);
+
+    const handleMessage = useCallback(
+      (event: WebViewMessageEvent) => {
+        let msg: any;
+        try {
+          msg = JSON.parse(event.nativeEvent.data);
+        } catch {
+          return;
+        }
         switch (msg.type) {
           case 'content-change':
             onContentChange(msg.html);
+            break;
+          case 'title-change':
+            onTitleChange(msg.title);
             break;
           case 'selection-change':
             onActiveMarksChange(msg.marks);
             break;
           case 'editor-ready':
+            readyRef.current = true;
+            if (autoFocusTitle) sendCommand({ type: 'focus-title' });
             break;
           case 'verse-tap':
-            onVerseTap?.(msg.reference);
+            onVerseTap?.(msg.reference, typeof msg.endPos === 'number' ? msg.endPos : null);
             break;
           case 'editor-error':
-            console.warn('TipTap error:', msg.message);
+            console.warn('Editor error:', msg.message);
             break;
         }
-      } catch (e) {
-        // ignore parse errors
-      }
-    }, [onContentChange, onActiveMarksChange, onVerseTap]);
-
-    const html = useMemo(
-      () =>
-        generateEditorHtml({
-          initialContent,
-          textColor: colors.text,
-          backgroundColor: colors.background,
-          placeholderColor: colors.textSecondary,
-          fontSize,
-          booksData: JSON.stringify(BIBLE_BOOKS),
-        }),
-      [initialContent, colors.text, colors.background, colors.textSecondary, fontSize]
+      },
+      [onContentChange, onTitleChange, onActiveMarksChange, onVerseTap, autoFocusTitle, sendCommand]
     );
 
     return (
       <WebView
         ref={webViewRef}
         source={{ html }}
-        style={styles.webview}
+        style={[styles.webview, { backgroundColor: colors.background }]}
         originWhitelist={['*']}
         javaScriptEnabled
-        domStorageEnabled
         scrollEnabled
         onMessage={handleMessage}
         keyboardDisplayRequiresUserAction={false}
         hideKeyboardAccessoryView
-        allowsInlineMediaPlayback
-        mixedContentMode="compatibility"
         showsVerticalScrollIndicator={false}
+        automaticallyAdjustContentInsets={false}
+        decelerationRate="normal"
       />
     );
   }
@@ -117,6 +164,5 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
 const styles = StyleSheet.create({
   webview: {
     flex: 1,
-    backgroundColor: 'transparent',
   },
 });
