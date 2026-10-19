@@ -19,6 +19,8 @@ export interface Settings {
   theme: 'light' | 'dark' | 'system';
   defaultTranslation: 'kjv' | 'web' | 'asv';
   fontSize: 'small' | 'medium' | 'large';
+  /** '1' once the welcome screen has been seen */
+  onboarded?: string;
 }
 
 export type ThemeColors = {

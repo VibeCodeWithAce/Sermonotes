@@ -23,6 +23,7 @@ import { VerseSheet } from '../../src/components/VerseSheet';
 import { Icon } from '../../src/components/Icon';
 import { IconButton } from '../../src/components/IconButton';
 import { haptic } from '../../src/utils/haptics';
+import { formatRelativeDate } from '../../src/utils/dateHelpers';
 import { isHtmlContent, plainTextToHtml, htmlToPlainText, stripHtml } from '../../src/utils/htmlHelpers';
 
 const FONT_SIZE_MAP: Record<string, number> = {
@@ -64,6 +65,9 @@ export default function NoteEditorScreen() {
 
   const [initialHtml] = useState(() => toInitialHtml(note?.content ?? ''));
   const [initialTitle] = useState(() => note?.title ?? '');
+  const [initialDateLabel] = useState(() =>
+    note && (note.title || note.content) ? formatRelativeDate(note.updatedAt) : ''
+  );
   const [isNewNote] = useState(() => !note?.title && !note?.content);
 
   const [activeMarks, setActiveMarks] = useState<ActiveMarks>(defaultMarks);
@@ -102,6 +106,7 @@ export default function NoteEditorScreen() {
     saveTimerRef.current = setTimeout(async () => {
       await flushSave();
       showSaved();
+      editorRef.current?.setDateLabel(formatRelativeDate(new Date().toISOString()));
     }, AUTOSAVE_DELAY);
   }, [flushSave, showSaved]);
 
@@ -280,6 +285,7 @@ export default function NoteEditorScreen() {
         ref={editorRef}
         initialContent={initialHtml}
         initialTitle={initialTitle}
+        dateLabel={initialDateLabel}
         autoFocusTitle={isNewNote}
         colors={colors}
         fontSize={FONT_SIZE_MAP[state.settings.fontSize] ?? 17}

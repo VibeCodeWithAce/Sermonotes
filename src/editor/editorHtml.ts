@@ -3,6 +3,7 @@ import { TIPTAP_BUNDLE } from './tiptap-bundle';
 interface EditorHtmlOptions {
   initialContent: string;
   initialTitle?: string;
+  dateLabel?: string;
   textColor: string;
   backgroundColor: string;
   placeholderColor: string;
@@ -14,6 +15,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
   const {
     initialContent,
     initialTitle = '',
+    dateLabel = '',
     textColor,
     backgroundColor,
     placeholderColor,
@@ -23,6 +25,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
 
   const escapedContent = JSON.stringify(initialContent);
   const escapedTitle = JSON.stringify(initialTitle);
+  const escapedDateLabel = JSON.stringify(dateLabel);
 
   return `<!DOCTYPE html>
 <html>
@@ -63,6 +66,15 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
       caret-color: var(--accent);
     }
     ::selection { background: rgba(201, 168, 108, 0.35); }
+    #meta {
+      text-align: center;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--placeholder);
+      padding: 2px 16px 0;
+      min-height: 16px;
+      font-variant-numeric: tabular-nums;
+    }
     #title {
       display: block;
       width: 100%;
@@ -149,6 +161,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
   </style>
 </head>
 <body>
+  <div id="meta"></div>
   <textarea id="title" rows="1" placeholder="Title" maxlength="100" autocapitalize="sentences" spellcheck="true"></textarea>
   <div id="editor"></div>
 
@@ -170,7 +183,30 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
         titleEl.style.height = titleEl.scrollHeight + 'px';
       }
       resizeTitle();
+
+      // === Date + word count line ===
+      var metaEl = document.getElementById('meta');
+      var dateLabel = ${escapedDateLabel};
+      var metaTimer = null;
+      function countWords() {
+        var text = titleEl.value + ' ' + (window.__editor ? window.__editor.getText({ blockSeparator: ' ' }) : '');
+        var m = text.trim().match(/[\\p{L}\\p{N}'\u2019-]+/gu);
+        return m ? m.length : 0;
+      }
+      function updateMeta() {
+        var words = countWords();
+        var parts = [];
+        if (dateLabel) parts.push(dateLabel);
+        if (words > 0) parts.push(words + (words === 1 ? ' word' : ' words'));
+        metaEl.textContent = parts.join('  \u00B7  ');
+      }
+      function scheduleMeta() {
+        if (metaTimer) clearTimeout(metaTimer);
+        metaTimer = setTimeout(updateMeta, 250);
+      }
+
       titleEl.addEventListener('input', function() {
+        scheduleMeta();
         if (titleEl.value.indexOf('\\n') !== -1) {
           titleEl.value = titleEl.value.replace(/\\n/g, ' ');
         }
@@ -223,6 +259,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
             },
           },
           onUpdate: function(props) {
+            scheduleMeta();
             if (!isApplyingMarks) {
               post({ type: 'content-change', html: props.editor.getHTML() });
               scheduleDetection();
@@ -314,7 +351,53 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
         }
 
         // Run initial detection after editor loads
-        setTimeout(runDetection, 300);
+        setTimeout(function() {
+          runDetection();
+          migrateLegacyVerses();
+          updateMeta();
+        }, 300);
+
+        // Older notes stored inserted verses as underlined italic text:
+        //   John 3:16 - \u201CFor God so loved...\u201D (KJV)
+        // Turn those into scripture cards once.
+        function migrateLegacyVerses() {
+          var cardType = editor.schema.nodes.scriptureCard;
+          if (!cardType) return;
+          var re = /^\\s*-\\s*\u201C([\\s\\S]+)\u201D\\s*\\((KJV|WEB|ASV)\\)\\s*$/;
+          var found = [];
+          editor.state.doc.descendants(function(node, pos) {
+            if (!node.isText) return;
+            var italic = node.marks.some(function(m) { return m.type.name === 'italic'; });
+            var underline = node.marks.some(function(m) { return m.type.name === 'underline'; });
+            if (!italic || !underline) return;
+            var m = node.text.match(re);
+            if (!m) return;
+            var $pos = editor.state.doc.resolve(pos);
+            var before = $pos.nodeBefore;
+            var refMark = before && before.marks.find(function(mk) { return mk.type.name === 'verseReference'; });
+            if (!refMark) return;
+            found.push({
+              from: pos,
+              to: pos + node.nodeSize,
+              blockEnd: $pos.after($pos.depth),
+              reference: refMark.attrs.reference,
+              text: m[1].trim(),
+              translation: m[2].toLowerCase(),
+            });
+          });
+          if (!found.length) return;
+          var tr = editor.state.tr;
+          // Work backwards so earlier positions stay valid
+          for (var i = found.length - 1; i >= 0; i--) {
+            var f = found[i];
+            tr.insert(f.blockEnd, cardType.create({ reference: f.reference, translation: f.translation, text: f.text }));
+            tr.delete(f.from, f.to);
+          }
+          isApplyingMarks = true;
+          editor.view.dispatch(tr);
+          isApplyingMarks = false;
+          post({ type: 'content-change', html: editor.getHTML() });
+        }
 
         window.executeCommand = function(cmd) {
           switch(cmd.type) {
@@ -362,6 +445,10 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
               root.setProperty('--bg', cmd.background);
               root.setProperty('--placeholder', cmd.placeholder);
               if (cmd.accentText) root.setProperty('--accent-text', cmd.accentText);
+              break;
+            case 'set-date-label':
+              dateLabel = cmd.label || '';
+              updateMeta();
               break;
             case 'set-font-size':
               document.documentElement.style.setProperty('--font-size', cmd.size + 'px');

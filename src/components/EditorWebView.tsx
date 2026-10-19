@@ -20,6 +20,7 @@ export interface EditorWebViewRef {
   toggleOrderedList: () => void;
   focus: () => void;
   focusTitle: () => void;
+  setDateLabel: (label: string) => void;
   blur: () => void;
   undo: () => void;
   insertVerseText: (reference: string, text: string, translation: string, endPos?: number | null) => void;
@@ -28,6 +29,7 @@ export interface EditorWebViewRef {
 interface Props {
   initialContent: string;
   initialTitle: string;
+  dateLabel?: string;
   colors: ThemeColors;
   fontSize?: number;
   autoFocusTitle?: boolean;
@@ -42,6 +44,7 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
     {
       initialContent,
       initialTitle,
+      dateLabel,
       colors,
       fontSize = 17,
       autoFocusTitle,
@@ -71,6 +74,7 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
         toggleOrderedList: () => sendCommand({ type: 'toggle-ordered-list' }),
         focus: () => sendCommand({ type: 'focus' }),
         focusTitle: () => sendCommand({ type: 'focus-title' }),
+        setDateLabel: (label: string) => sendCommand({ type: 'set-date-label', label }),
         blur: () => sendCommand({ type: 'blur' }),
         undo: () => sendCommand({ type: 'undo' }),
         insertVerseText: (reference, text, translation, endPos) =>
@@ -85,6 +89,7 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
       generateEditorHtml({
         initialContent,
         initialTitle,
+        dateLabel,
         textColor: colors.text,
         backgroundColor: colors.background,
         placeholderColor: colors.textSecondary,

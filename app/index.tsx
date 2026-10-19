@@ -19,6 +19,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useApp } from '../src/context/AppContext';
 import { NoteCard } from '../src/components/NoteCard';
 import { EmptyState } from '../src/components/EmptyState';
+import { Welcome } from '../src/components/Welcome';
 import { Note } from '../src/types';
 import { Icon } from '../src/components/Icon';
 import { IconButton } from '../src/components/IconButton';
@@ -29,7 +30,7 @@ import { groupNotesByDate, NoteSection } from '../src/utils/dateHelpers';
 const LARGE_TITLE_HEIGHT = 52;
 
 export default function NotesListScreen() {
-  const { state, colors, isDark, createNote, loadNotes, deleteNote, restoreNote, togglePin } = useApp();
+  const { state, colors, isDark, createNote, loadNotes, deleteNote, restoreNote, togglePin, updateSetting } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
@@ -175,6 +176,15 @@ export default function NotesListScreen() {
 
   if (!state.dbReady) {
     return <View style={[styles.container, { backgroundColor: pageBg }]} />;
+  }
+
+  if (state.settings.onboarded !== '1') {
+    return (
+      <>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <Welcome colors={colors} onDone={() => updateSetting('onboarded', '1')} />
+      </>
+    );
   }
 
   const noteCount = filteredNotes.length;
