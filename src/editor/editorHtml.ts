@@ -140,6 +140,16 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
       line-height: 1.55;
       margin: 0 0 6px;
     }
+    .scripture-card sup.vn {
+      font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      font-size: 0.6em;
+      font-weight: 700;
+      color: var(--accent-text);
+      vertical-align: super;
+      line-height: 0;
+      margin-right: 2px;
+    }
+    .scripture-card sup.vn:not(:first-child) { margin-left: 1px; }
     .scripture-card .sc-ref {
       font-size: 13px;
       font-weight: 600;
@@ -489,10 +499,19 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
                 var $end = editor.state.doc.resolve(insertEndPos);
                 // Place the card right after the paragraph that contains the reference
                 var cardPos = $end.depth > 0 ? $end.after($end.depth) : insertEndPos;
+                // Keep cards in the order they were added: go past any cards already there
+                var nextNode = editor.state.doc.resolve(cardPos).nodeAfter;
+                while (nextNode && nextNode.type.name === 'scriptureCard') {
+                  cardPos += nextNode.nodeSize;
+                  nextNode = editor.state.doc.resolve(cardPos).nodeAfter;
+                }
                 var card = editor.schema.nodes.scriptureCard.create({
                   reference: cmd.reference,
                   translation: cmd.translation,
                   text: cmd.text,
+                  verses: Array.isArray(cmd.verses) && cmd.verses.length > 1 && cmd.verses.every(function(v) { return v.verse > 0; })
+                    ? cmd.verses
+                    : null,
                 });
                 var tr2 = editor.state.tr.insert(cardPos, card);
                 // Keep an empty line after a card at the very end so writing can continue

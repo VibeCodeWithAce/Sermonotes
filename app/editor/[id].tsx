@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { StatusBar } from 'expo-status-bar';
 import { useApp } from '../../src/context/AppContext';
 import { EditorWebView, EditorWebViewRef, ActiveMarks } from '../../src/components/EditorWebView';
 import { EditorToolbar } from '../../src/components/EditorToolbar';
@@ -57,7 +56,7 @@ function isEmptyNote(title: string, html: string) {
 
 export default function NoteEditorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, colors, isDark, updateNote, deleteNote, getDb } = useApp();
+  const { state, colors, isDark, refreshStatusBar, updateNote, deleteNote, getDb } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -175,6 +174,7 @@ export default function NoteEditorScreen() {
           tintColor: colors.accent,
         },
         (index) => {
+          refreshStatusBar();
           if (index === 0) handleShare();
           if (index === 1) handleDelete();
         }
@@ -210,10 +210,10 @@ export default function NoteEditorScreen() {
   }, []);
 
   const handleVerseInsert = useCallback(
-    (reference: string, text: string, translation: string) => {
+    (reference: string, text: string, translation: string, verses: { verse: number; text: string }[]) => {
       haptic.success();
       setVerseSheetVisible(false);
-      editorRef.current?.insertVerseText(reference, text, translation, tappedEndPosRef.current);
+      editorRef.current?.insertVerseText(reference, text, translation, tappedEndPosRef.current, verses);
     },
     []
   );
@@ -242,7 +242,6 @@ export default function NoteEditorScreen() {
       style={[styles.container, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <StatusBar style={isDark ? 'light' : 'dark'} />
 
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + 2 }]}>

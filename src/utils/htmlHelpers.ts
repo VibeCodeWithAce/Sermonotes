@@ -1,11 +1,27 @@
 const SCRIPTURE_CARD_RE =
   /<div[^>]*data-scripture-card[^>]*>\s*<p[^>]*class="sc-text"[^>]*>([\s\S]*?)<\/p>\s*<p[^>]*class="sc-ref"[^>]*>([\s\S]*?)<\/p>\s*<\/div>/gi;
 
+const SUP_DIGITS: Record<string, string> = {
+  '0': '\u2070', '1': '\u00B9', '2': '\u00B2', '3': '\u00B3', '4': '\u2074',
+  '5': '\u2075', '6': '\u2076', '7': '\u2077', '8': '\u2078', '9': '\u2079',
+};
+
+/** Card verse text with small superscript verse numbers kept */
+function cardText(inner: string): string {
+  return inner
+    .replace(/<sup[^>]*class="vn"[^>]*>(\d+)<\/sup>/g, (_m, n: string) =>
+      n.split('').map((d) => SUP_DIGITS[d] ?? d).join('')
+    )
+    .replace(/<[^>]*>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** Turn scripture cards into readable quoted text */
 function flattenScriptureCards(html: string, separator: string): string {
   return html.replace(
     SCRIPTURE_CARD_RE,
-    (_m, text, ref) => `${separator}\u201C${text.trim()}\u201D \u2014 ${ref.trim().replace(/\s*\u00B7\s*/, ' (')})${separator}`
+    (_m, text, ref) => `${separator}\u201C${cardText(text)}\u201D \u2014 ${ref.trim().replace(/\s*\u00B7\s*/, ' (')})${separator}`
   );
 }
 

@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { StatusBar } from 'expo-status-bar';
 import { useApp } from '../src/context/AppContext';
 import { NoteCard } from '../src/components/NoteCard';
 import { EmptyState } from '../src/components/EmptyState';
@@ -30,7 +29,7 @@ import { groupNotesByDate, NoteSection } from '../src/utils/dateHelpers';
 const LARGE_TITLE_HEIGHT = 52;
 
 export default function NotesListScreen() {
-  const { state, colors, isDark, createNote, loadNotes, deleteNote, restoreNote, togglePin, updateSetting } = useApp();
+  const { state, colors, isDark, refreshStatusBar, createNote, loadNotes, deleteNote, restoreNote, togglePin, updateSetting } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
@@ -120,6 +119,7 @@ export default function NotesListScreen() {
             tintColor: colors.accent,
           },
           (i) => {
+          refreshStatusBar();
             if (i === 0) togglePin(note.id);
             if (i === 1) handleShare(note);
             if (i === 2) handleDelete(note.id);
@@ -181,7 +181,6 @@ export default function NotesListScreen() {
   if (state.settings.onboarded !== '1') {
     return (
       <>
-        <StatusBar style={isDark ? 'light' : 'dark'} />
         <Welcome colors={colors} onDone={() => updateSetting('onboarded', '1')} />
       </>
     );
@@ -220,7 +219,6 @@ export default function NotesListScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: pageBg }]}>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
 
       {/* Navigation bar */}
       <View style={[styles.navBar, { paddingTop: insets.top, backgroundColor: pageBg }]}>

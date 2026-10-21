@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef } from 'react';
 import * as SQLite from 'expo-sqlite';
-import { useColorScheme } from 'react-native';
+import { useColorScheme, Appearance, AppState as RNAppState } from 'react-native';
+import { setStatusBarStyle } from 'expo-status-bar';
 import { Note, Settings, ThemeColors } from '../types';
 import { lightColors, darkColors } from '../constants/colors';
 import { isHtmlContent, plainTextToHtml } from '../utils/htmlHelpers';
@@ -77,6 +78,8 @@ interface AppContextType {
   state: AppState;
   colors: ThemeColors;
   isDark: boolean;
+  /** Re-apply the status bar colours (iOS pop-ups can reset them) */
+  refreshStatusBar: () => void;
   createNote: () => Promise<Note>;
   updateNote: (id: string, content: string, title: string) => Promise<void>;
   deleteNote: (id: string) => Promise<Note | undefined>;
@@ -107,6 +110,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     state.settings.theme === 'dark' ||
     (state.settings.theme === 'system' && systemColorScheme === 'dark');
   const colors = isDark ? darkColors : lightColors;
+
+  // Make native pieces (keyboard, alerts, action sheets, status bar) follow the
+  // app's own theme setting, not just the phone's.
+  useEffect(() => {
+    try {
+      Appearance.setColorScheme(state.settings.theme === 'system' ? 'unspecified' : state.settings.theme);
+    } catch {}
+  }, [state.settings.theme]);
+
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
+  const refreshStatusBar = useCallback(() => {
+    setStatusBarStyle(isDarkRef.current ? 'light' : 'dark', false);
+  }, []);
+
+  useEffect(() => {
+    refreshStatusBar();
+  }, [isDark, refreshStatusBar]);
+
+  useEffect(() => {
+    const sub = RNAppState.addEventListener('change', (s) => {
+      if (s === 'active') refreshStatusBar();
+    });
+    return () => sub.remove();
+  }, [refreshStatusBar]);
 
   useEffect(() => {
     async function init() {
@@ -262,6 +290,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         state,
         colors,
         isDark,
+        refreshStatusBar,
         createNote,
         updateNote,
         deleteNote,

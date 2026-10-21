@@ -156,6 +156,24 @@ function handleEnterNearCard(editor) {
   });
 }
 
+/** Read numbered verses back from a saved card: <sup class="vn">2</sup>text … */
+function parseVerseParts(el) {
+  const p = el.querySelector('.sc-text');
+  if (!p || !p.querySelector('sup.vn')) return null;
+  const verses = [];
+  let current = null;
+  p.childNodes.forEach((child) => {
+    if (child.nodeType === 1 && child.tagName === 'SUP' && child.classList.contains('vn')) {
+      current = { verse: parseInt(child.textContent, 10) || 0, text: '' };
+      verses.push(current);
+    } else if (current) {
+      current.text += child.textContent || '';
+    }
+  });
+  verses.forEach((v) => { v.text = v.text.trim(); });
+  return verses.length > 1 ? verses : null;
+}
+
 const ScriptureCard = Node.create({
   name: 'scriptureCard',
   priority: 1000,
@@ -179,9 +197,16 @@ const ScriptureCard = Node.create({
       text: {
         default: '',
         parseHTML: (el) => {
+          const verses = parseVerseParts(el);
+          if (verses) return verses.map((v) => v.text).join(' ');
           const p = el.querySelector('.sc-text');
           return (p ? p.textContent : el.textContent) || '';
         },
+        renderHTML: () => ({}),
+      },
+      verses: {
+        default: null,
+        parseHTML: (el) => parseVerseParts(el),
         renderHTML: () => ({}),
       },
     };
@@ -198,11 +223,21 @@ const ScriptureCard = Node.create({
   },
 
   renderHTML({ node, HTMLAttributes }) {
+    const verses = node.attrs.verses;
+    let textSpec = ['p', { class: 'sc-text' }, node.attrs.text];
+    if (Array.isArray(verses) && verses.length > 1) {
+      const children = [];
+      verses.forEach((v, i) => {
+        children.push(['sup', { class: 'vn' }, String(v.verse)]);
+        children.push(v.text + (i < verses.length - 1 ? ' ' : ''));
+      });
+      textSpec = ['p', { class: 'sc-text' }].concat(children);
+    }
     const label = TRANSLATION_LABELS[node.attrs.translation] || String(node.attrs.translation).toUpperCase();
     return [
       'div',
       mergeAttributes({ 'data-scripture-card': '', class: 'scripture-card' }, HTMLAttributes),
-      ['p', { class: 'sc-text' }, node.attrs.text],
+      textSpec,
       ['p', { class: 'sc-ref' }, String(node.attrs.reference).replace(/,(?=\d)/g, ', ') + ' \u00B7 ' + label],
     ];
   },

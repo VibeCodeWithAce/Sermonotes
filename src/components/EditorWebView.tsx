@@ -23,7 +23,13 @@ export interface EditorWebViewRef {
   setDateLabel: (label: string) => void;
   blur: () => void;
   undo: () => void;
-  insertVerseText: (reference: string, text: string, translation: string, endPos?: number | null) => void;
+  insertVerseText: (
+    reference: string,
+    text: string,
+    translation: string,
+    endPos?: number | null,
+    verses?: { verse: number; text: string }[]
+  ) => void;
 }
 
 interface Props {
@@ -77,8 +83,8 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
         setDateLabel: (label: string) => sendCommand({ type: 'set-date-label', label }),
         blur: () => sendCommand({ type: 'blur' }),
         undo: () => sendCommand({ type: 'undo' }),
-        insertVerseText: (reference, text, translation, endPos) =>
-          sendCommand({ type: 'insert-verse-text', reference, text, translation, endPos }),
+        insertVerseText: (reference, text, translation, endPos, verses) =>
+          sendCommand({ type: 'insert-verse-text', reference, text, translation, endPos, verses }),
       }),
       [sendCommand]
     );

@@ -70,7 +70,12 @@ function toDbBookName(canonical: string): string {
     .replace(/^1 /, 'I ');
 }
 
-export async function lookupKjvVerse(reference: string): Promise<string | null> {
+export interface VersePart {
+  verse: number;
+  text: string;
+}
+
+export async function lookupKjvVerse(reference: string): Promise<VersePart[] | null> {
   const parsed = parseCanonicalReference(reference);
   if (!parsed) return null;
 
@@ -82,16 +87,16 @@ export async function lookupKjvVerse(reference: string): Promise<string | null> 
     );
     if (!bookRow) return null;
 
-    let rows: { text: string }[] = [];
+    let rows: VersePart[] = [];
     if (parsed.ranges.length === 0) {
-      rows = await db.getAllAsync<{ text: string }>(
-        'SELECT text FROM KJV_verses WHERE book_id = ? AND chapter = ? ORDER BY verse',
+      rows = await db.getAllAsync<VersePart>(
+        'SELECT verse, text FROM KJV_verses WHERE book_id = ? AND chapter = ? ORDER BY verse',
         [bookRow.id, parsed.chapter]
       );
     } else {
       for (const [start, end] of parsed.ranges) {
-        const part = await db.getAllAsync<{ text: string }>(
-          'SELECT text FROM KJV_verses WHERE book_id = ? AND chapter = ? AND verse >= ? AND verse <= ? ORDER BY verse',
+        const part = await db.getAllAsync<VersePart>(
+          'SELECT verse, text FROM KJV_verses WHERE book_id = ? AND chapter = ? AND verse >= ? AND verse <= ? ORDER BY verse',
           [bookRow.id, parsed.chapter, start, end]
         );
         rows = rows.concat(part);
@@ -99,7 +104,7 @@ export async function lookupKjvVerse(reference: string): Promise<string | null> 
     }
 
     if (rows.length === 0) return null;
-    return rows.map((r) => r.text.trim()).join(' ');
+    return rows.map((r) => ({ verse: r.verse, text: r.text.trim() }));
   } catch (err) {
     console.warn('KJV lookup failed', err);
     throw err;

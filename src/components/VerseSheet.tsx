@@ -17,10 +17,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as SQLite from 'expo-sqlite';
 import { ThemeColors } from '../types';
-import { fetchVerse } from '../utils/bibleApi';
+import { fetchVerse, versesToPlainText, VersePart } from '../utils/bibleApi';
 import { normalizeReference } from '../utils/referenceParser';
 import { Icon } from './Icon';
 import { haptic } from '../utils/haptics';
+import { useApp } from '../context/AppContext';
 
 type Translation = 'kjv' | 'web' | 'asv';
 
@@ -30,7 +31,7 @@ interface Props {
   defaultTranslation: Translation;
   colors: ThemeColors;
   db: SQLite.SQLiteDatabase;
-  onInsert: (reference: string, text: string, translation: string) => void;
+  onInsert: (reference: string, text: string, translation: string, verses: VersePart[]) => void;
   onClose: () => void;
 }
 
@@ -57,12 +58,14 @@ export function VerseSheet({
   onClose,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const { refreshStatusBar } = useApp();
   const progress = useRef(new Animated.Value(0)).current; // 0 hidden, 1 shown
   const dragY = useRef(new Animated.Value(0)).current;
 
   const [mounted, setMounted] = useState(visible);
   const [translation, setTranslation] = useState<Translation>(defaultTranslation);
   const [verseText, setVerseText] = useState('');
+  const [verses, setVerses] = useState<VersePart[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -86,9 +89,10 @@ export function VerseSheet({
         mass: 0.9,
       }).start();
     } else if (mounted) {
-      Animated.timing(progress, { toValue: 0, duration: 200, useNativeDriver: true }).start(() =>
-        setMounted(false)
-      );
+      Animated.timing(progress, { toValue: 0, duration: 200, useNativeDriver: true }).start(() => {
+        setMounted(false);
+        setTimeout(refreshStatusBar, 50);
+      });
     }
   }, [visible]);
 
@@ -102,6 +106,7 @@ export function VerseSheet({
       .then((result) => {
         if (cancelled) return;
         setVerseText(result.text);
+        setVerses(result.verses);
         setLoading(false);
       })
       .catch((err: Error) => {
@@ -139,10 +144,11 @@ export function VerseSheet({
   );
 
   const ready = !loading && !error && !!verseText;
+  const showNumbers = verses.length > 1 && verses.every((v) => v.verse > 0);
 
   const handleCopy = async () => {
     if (!ready) return;
-    await Clipboard.setStringAsync(`“${verseText}” — ${displayReference(normalized)} (${label})`);
+    await Clipboard.setStringAsync(`“${versesToPlainText(verses)}” — ${displayReference(normalized)} (${label})`);
     haptic.success();
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
@@ -153,13 +159,13 @@ export function VerseSheet({
     haptic.tap();
     try {
       await Share.share({
-        message: `“${verseText}”\n— ${displayReference(normalized)} (${label})`,
+        message: `“${versesToPlainText(verses)}”\n— ${displayReference(normalized)} (${label})`,
       });
     } catch {}
   };
 
   const handleInsert = () => {
-    if (ready) onInsert(normalized, verseText, translation);
+    if (ready) onInsert(normalized, verseText, translation, verses);
   };
 
   if (!mounted) return null;
@@ -170,7 +176,14 @@ export function VerseSheet({
   );
 
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
+    <Modal
+      visible
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      onRequestClose={onClose}
+      onDismiss={refreshStatusBar}
+    >
       <View style={styles.overlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close">
           <Animated.View
@@ -266,7 +279,18 @@ export function VerseSheet({
             ) : (
               <View style={[styles.quote, { borderLeftColor: colors.accent, backgroundColor: colors.accentLight }]}>
                 <Text style={[styles.verseText, { color: colors.text }]} selectable>
-                  {verseText}
+                  {showNumbers
+                    ? verses.map((v, i) => (
+                        <Text key={v.verse}>
+                          <Text style={[styles.verseNum, { color: colors.accentText }]}>
+                            {v.verse}
+                            {'\u2009'}
+                          </Text>
+                          {v.text}
+                          {i < verses.length - 1 ? ' ' : ''}
+                        </Text>
+                      ))
+                    : verseText}
                 </Text>
               </View>
             )}
@@ -412,6 +436,11 @@ const styles = StyleSheet.create({
     fontFamily: SERIF,
     fontSize: 18,
     lineHeight: 28,
+  },
+  verseNum: {
+    fontFamily: Platform.select({ ios: 'System', default: 'sans-serif' }),
+    fontSize: 11,
+    fontWeight: '700',
   },
   errorText: {
     fontSize: 15,

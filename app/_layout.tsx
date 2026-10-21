@@ -1,10 +1,13 @@
 import { Stack } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { StatusBar } from 'expo-status-bar';
 import { AppProvider, useApp } from '../src/context/AppContext';
 
 function AppStack() {
-  const { colors } = useApp();
+  const { colors, isDark } = useApp();
   return (
+    <>
+    <StatusBar style={isDark ? 'light' : 'dark'} />
     <Stack
       screenOptions={{
         headerShown: false,
@@ -14,6 +17,7 @@ function AppStack() {
         fullScreenGestureEnabled: true,
       }}
     />
+    </>
   );
 }
 
