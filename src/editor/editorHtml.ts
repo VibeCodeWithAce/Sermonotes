@@ -121,7 +121,6 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
     .ProseMirror li p {
       margin: 0;
     }
-    .ProseMirror li::marker { color: var(--accent); }
     .ProseMirror strong { font-weight: 700; }
     .ProseMirror em { font-style: italic; }
     .ProseMirror u { text-decoration: underline; }
