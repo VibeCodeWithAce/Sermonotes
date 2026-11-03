@@ -1,6 +1,15 @@
 import React, { useRef, useCallback, forwardRef, useImperativeHandle, useState, useEffect } from 'react';
 import { StyleSheet } from 'react-native';
-import { WebView, WebViewMessageEvent } from 'react-native-webview';
+import { WebView as RNWebView, WebViewMessageEvent, WebViewProps } from 'react-native-webview';
+
+// react-native-webview 14 types its component with `props: X & undefined` (never).
+// Re-type it with the real props until the library fixes its definitions.
+interface WebViewHandle {
+  injectJavaScript: (script: string) => void;
+}
+const WebView = RNWebView as unknown as React.ComponentType<
+  WebViewProps & { ref?: React.Ref<WebViewHandle> }
+>;
 import { ThemeColors } from '../types';
 import { generateEditorHtml } from '../editor/editorHtml';
 
@@ -61,7 +70,7 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
     },
     ref
   ) => {
-    const webViewRef = useRef<WebView>(null);
+    const webViewRef = useRef<WebViewHandle>(null);
     const readyRef = useRef(false);
 
     const sendCommand = useCallback((cmd: object) => {

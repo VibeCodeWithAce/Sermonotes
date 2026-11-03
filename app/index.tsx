@@ -266,7 +266,7 @@ export default function NotesListScreen() {
               <Text style={[styles.footer, { color: colors.textSecondary }]}>
                 {noteCount} {noteCount === 1 ? 'Note' : 'Notes'}
               </Text>
-            ) : null
+            ) : undefined
           }
           onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
             useNativeDriver: true,
