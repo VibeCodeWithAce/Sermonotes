@@ -9,6 +9,7 @@ import {
   ActionSheetIOS,
   Platform,
   Modal,
+  Linking,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,6 +17,19 @@ import { useApp } from '../src/context/AppContext';
 import { Settings, ThemeColors } from '../src/types';
 import { Icon, IconName } from '../src/components/Icon';
 import { haptic } from '../src/utils/haptics';
+import { PRIVACY_URL, SUPPORT_URL, SUPPORT_EMAIL } from '../src/constants/links';
+
+async function openLink(url: string, isEmail = false) {
+  haptic.selection();
+  try {
+    await Linking.openURL(url);
+  } catch {
+    Alert.alert(
+      isEmail ? 'No email app found' : "Couldn't open the page",
+      isEmail ? `Email us at ${SUPPORT_EMAIL}` : 'Check your internet connection and try again.'
+    );
+  }
+}
 
 function SettingsRow({
   icon,
@@ -34,7 +48,7 @@ function SettingsRow({
   colors: ThemeColors;
   onPress?: () => void;
   destructive?: boolean;
-  trailing?: 'chevronUpDown' | 'chevronRight' | 'none';
+  trailing?: 'chevronUpDown' | 'chevronRight' | 'external' | 'none';
 }) {
   return (
     <Pressable
@@ -227,6 +241,34 @@ export default function SettingsScreen() {
               await updateSetting('onboarded', '0');
               router.back();
             }}
+          />
+          <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
+          <SettingsRow
+            icon="help"
+            iconBg="#30B0C7"
+            label="Help & Support"
+            colors={colors}
+            trailing="external"
+            onPress={() => openLink(SUPPORT_URL)}
+          />
+          <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
+          <SettingsRow
+            icon="mail"
+            iconBg="#34C759"
+            label="Contact Us"
+            value={SUPPORT_EMAIL}
+            colors={colors}
+            trailing="none"
+            onPress={() => openLink(`mailto:${SUPPORT_EMAIL}?subject=Scriptures%20app`, true)}
+          />
+          <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
+          <SettingsRow
+            icon="privacy"
+            iconBg="#5856D6"
+            label="Privacy Policy"
+            colors={colors}
+            trailing="external"
+            onPress={() => openLink(PRIVACY_URL)}
           />
           <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
           <SettingsRow

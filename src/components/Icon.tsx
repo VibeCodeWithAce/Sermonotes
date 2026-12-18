@@ -34,6 +34,10 @@ const ICONS = {
   pin: { ios: 'pin.fill', android: 'push-pin' },
   unpin: { ios: 'pin.slash.fill', android: 'push-pin' },
   insert: { ios: 'text.insert', android: 'add' },
+  privacy: { ios: 'hand.raised', android: 'privacy-tip' },
+  help: { ios: 'questionmark.circle', android: 'help-outline' },
+  mail: { ios: 'envelope', android: 'mail-outline' },
+  external: { ios: 'arrow.up.right', android: 'open-in-new' },
 } as const;
 
 export type IconName = keyof typeof ICONS;
