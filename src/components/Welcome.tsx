@@ -188,10 +188,7 @@ export function Welcome({ onDone }: Props) {
 
         <DemoNote />
 
-        <Text style={styles.caption}>
-          <Text style={styles.captionStrong}>Type a verse, tap it, and it's in your note.</Text>
-          {'\n'}King James works offline.
-        </Text>
+        <Text style={[styles.caption, styles.captionStrong]}>Type a verse, tap it, and it's in your note.</Text>
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
