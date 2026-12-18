@@ -82,11 +82,13 @@ export function NoteCard({ note, colors, isFirst, isLast, onPress, onLongPress, 
           delayLongPress={350}
           accessibilityRole="button"
           accessibilityLabel={`${title}, ${dateStr}`}
-          style={({ pressed }) => [
-            styles.row,
-            { backgroundColor: pressed ? colors.fill : colors.elevated },
-          ]}
+          // The row must stay opaque: colors.fill is translucent, and the pin/delete
+          // actions sit behind the row, so a translucent pressed state showed them through.
+          style={[styles.row, { backgroundColor: colors.elevated }]}
         >
+          {({ pressed }) => (
+          <>
+          {pressed && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.fill }]} />}
           <View style={styles.titleRow}>
             {note.pinned ? <Icon name="pin" size={12} color={colors.accent} style={styles.pinIcon} /> : null}
             <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
@@ -97,6 +99,8 @@ export function NoteCard({ note, colors, isFirst, isLast, onPress, onLongPress, 
             <Text style={{ color: colors.text }}>{dateStr}</Text>
             <Text style={{ color: colors.textSecondary }}>{'   '}{preview}</Text>
           </Text>
+          </>
+          )}
         </Pressable>
       </ReanimatedSwipeable>
       {!isLast && (

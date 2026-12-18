@@ -18,10 +18,12 @@ import { Settings, ThemeColors } from '../src/types';
 import { Icon, IconName } from '../src/components/Icon';
 import { haptic } from '../src/utils/haptics';
 import { lightColors, darkColors } from '../src/constants/colors';
+import { BrandGlow } from '../src/components/BrandGlow';
 import { PRIVACY_URL, SUPPORT_URL, SUPPORT_EMAIL } from '../src/constants/links';
 
 const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
 const APP_VERSION = '1.0.0';
+const THUMB = 22;
 
 // Must match FONT_SIZE_MAP in app/editor/[id].tsx so the preview is honest.
 const FONT_SIZES: { value: Settings['fontSize']; label: string; px: number }[] = [
@@ -240,7 +242,7 @@ function SizeSlider({
             ]}
           />
         ))}
-        <View pointerEvents="none" style={[styles.sliderThumb, { left: thumbX - 13 }]} />
+        <View pointerEvents="none" style={[styles.sliderThumb, { left: thumbX - THUMB / 2 }]} />
       </View>
       <Pressable hitSlop={10} onPress={() => index < stops && onChange(index + 1)} accessibilityLabel="Larger text">
         <Text style={[styles.sliderA, { color: colors.text, fontSize: 21 }]}>A</Text>
@@ -385,6 +387,7 @@ export default function SettingsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: pageBg }]}>
+      <BrandGlow isDark={isDark} />
       <View style={[styles.nav, { paddingTop: insets.top }]}>
         <Pressable
           onPress={() => router.back()}
@@ -393,8 +396,8 @@ export default function SettingsScreen() {
           accessibilityLabel="Back to notes"
           style={({ pressed }) => [styles.backButton, { opacity: pressed ? 0.45 : 1 }]}
         >
-          <Icon name="back" size={22} color={colors.accent} weight="semibold" />
-          <Text style={[styles.backLabel, { color: colors.accent }]}>Notes</Text>
+          <Icon name="back" size={22} color={colors.brandText} weight="semibold" />
+          <Text style={[styles.backLabel, { color: colors.brandText }]}>Notes</Text>
         </Pressable>
       </View>
 
@@ -538,16 +541,17 @@ const styles = StyleSheet.create({
   previewRef: { fontSize: 12, fontWeight: '600', letterSpacing: 0.6, marginTop: 6 },
   sliderRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 16 },
   sliderA: { fontWeight: '500' },
-  sliderHit: { flex: 1, height: 36, justifyContent: 'center' },
+  // Inset by half the knob so it never overlaps the A labels at either end.
+  sliderHit: { flex: 1, height: 36, justifyContent: 'center', marginHorizontal: THUMB / 2 },
   sliderTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
   sliderFill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 2 },
   sliderTick: { position: 'absolute', top: 15, width: 2, height: 6, borderRadius: 1 },
   sliderThumb: {
     position: 'absolute',
-    top: 5,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    top: (36 - THUMB) / 2,
+    width: THUMB,
+    height: THUMB,
+    borderRadius: THUMB / 2,
     backgroundColor: '#FFFFFF',
     shadowColor: '#000',
     shadowOpacity: 0.3,
