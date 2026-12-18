@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -6,10 +6,10 @@ import {
   ScrollView,
   Pressable,
   Alert,
-  ActionSheetIOS,
   Platform,
-  Modal,
   Linking,
+  PanResponder,
+  LayoutChangeEvent,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,7 +17,24 @@ import { useApp } from '../src/context/AppContext';
 import { Settings, ThemeColors } from '../src/types';
 import { Icon, IconName } from '../src/components/Icon';
 import { haptic } from '../src/utils/haptics';
+import { lightColors, darkColors } from '../src/constants/colors';
 import { PRIVACY_URL, SUPPORT_URL, SUPPORT_EMAIL } from '../src/constants/links';
+
+const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
+const APP_VERSION = '1.0.0';
+
+// Must match FONT_SIZE_MAP in app/editor/[id].tsx so the preview is honest.
+const FONT_SIZES: { value: Settings['fontSize']; label: string; px: number }[] = [
+  { value: 'small', label: 'Small', px: 15 },
+  { value: 'medium', label: 'Medium', px: 17 },
+  { value: 'large', label: 'Large', px: 20 },
+];
+
+const TRANSLATIONS: { value: Settings['defaultTranslation']; label: string }[] = [
+  { value: 'kjv', label: 'KJV' },
+  { value: 'web', label: 'WEB' },
+  { value: 'asv', label: 'ASV' },
+];
 
 async function openLink(url: string, isEmail = false) {
   haptic.selection();
@@ -31,439 +48,536 @@ async function openLink(url: string, isEmail = false) {
   }
 }
 
-function SettingsRow({
-  icon,
-  iconBg,
+/* ------------------------------------------------------------------ */
+/* Theme picker: three miniature note screens                          */
+/* ------------------------------------------------------------------ */
+
+function MiniNote({ palette }: { palette: ThemeColors }) {
+  const line = palette.text;
+  return (
+    <View style={[StyleSheet.absoluteFill, styles.miniInner]}>
+      <View style={[styles.miniLine, { backgroundColor: line, width: '55%', opacity: 0.85 }]} />
+      <View style={[styles.miniLine, { backgroundColor: line, width: '85%', opacity: 0.35 }]} />
+      <View style={[styles.miniCard, { backgroundColor: palette.fill, borderLeftColor: palette.accent }]} />
+      <View style={[styles.miniLine, { backgroundColor: line, width: '70%', opacity: 0.35 }]} />
+      <View style={[styles.miniLine, { backgroundColor: line, width: '40%', opacity: 0.35 }]} />
+    </View>
+  );
+}
+
+function ThemeOption({
   label,
   value,
+  selected,
   colors,
   onPress,
-  destructive,
-  trailing = 'chevronUpDown',
 }: {
-  icon: IconName;
-  iconBg: string;
   label: string;
-  value?: string;
+  value: Settings['theme'];
+  selected: boolean;
   colors: ThemeColors;
-  onPress?: () => void;
-  destructive?: boolean;
-  trailing?: 'chevronUpDown' | 'chevronRight' | 'external' | 'none';
+  onPress: () => void;
 }) {
+  const lightBg = '#F4EFE6';
+  const darkBg = '#1C1C1E';
+  const lightPalette = { ...lightColors, fill: '#E7DCC6' };
+  const darkPalette = { ...darkColors, text: '#D8D8DC', fill: '#2C2C2E' };
+
   return (
     <Pressable
       onPress={onPress}
-      disabled={!onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
-      style={({ pressed }) => [
-        styles.row,
-        { backgroundColor: pressed ? colors.separator + '55' : 'transparent' },
-      ]}
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      accessibilityLabel={`${label} theme`}
+      style={({ pressed }) => [styles.themeOption, { opacity: pressed ? 0.7 : 1 }]}
     >
-      <View style={[styles.iconTile, { backgroundColor: iconBg }]}>
-        <Icon name={icon} size={17} color="#FFFFFF" weight="medium" />
-      </View>
-      <Text style={[styles.rowLabel, { color: destructive ? colors.danger : colors.text }]}>
-        {label}
-      </Text>
-      <View style={styles.rowRight}>
-        {value ? (
-          <Text style={[styles.rowValue, { color: colors.textSecondary }]}>{value}</Text>
-        ) : null}
-        {trailing !== 'none' && (
-          <Icon name={trailing} size={13} color={colors.textSecondary} weight="semibold" />
+      <View
+        style={[
+          styles.themePreview,
+          { borderColor: selected ? colors.accent : colors.separator + '66' },
+        ]}
+      >
+        {value === 'light' && (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: lightBg }]}>
+            <MiniNote palette={lightPalette} />
+          </View>
         )}
+        {value === 'dark' && (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: darkBg }]}>
+            <MiniNote palette={darkPalette} />
+          </View>
+        )}
+        {value === 'system' && (
+          <>
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: lightBg, right: '50%' }]}>
+              <View style={{ width: '200%', height: '100%' }}>
+                <MiniNote palette={lightPalette} />
+              </View>
+            </View>
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: darkBg, left: '50%', overflow: 'hidden' }]}>
+              <View style={{ width: '200%', height: '100%', marginLeft: '-100%' }}>
+                <MiniNote palette={darkPalette} />
+              </View>
+            </View>
+          </>
+        )}
+      </View>
+      <Text style={[styles.themeLabel, { color: colors.text }]}>{label}</Text>
+      <View
+        style={[
+          styles.radio,
+          selected
+            ? { backgroundColor: colors.accent, borderColor: colors.accent }
+            : { borderColor: colors.textSecondary },
+        ]}
+      >
+        {selected && <Icon name="check" size={12} color="#000" weight="bold" />}
       </View>
     </Pressable>
   );
 }
 
-const THEME_OPTIONS: { label: string; value: Settings['theme'] }[] = [
-  { label: 'System', value: 'system' },
-  { label: 'Light', value: 'light' },
-  { label: 'Dark', value: 'dark' },
-];
+/* ------------------------------------------------------------------ */
+/* Text size: 3-stop slider with a live verse preview                  */
+/* ------------------------------------------------------------------ */
 
-const FONT_SIZE_OPTIONS: { label: string; value: Settings['fontSize'] }[] = [
-  { label: 'Small', value: 'small' },
-  { label: 'Medium', value: 'medium' },
-  { label: 'Large', value: 'large' },
-];
+function SizeSlider({
+  index,
+  colors,
+  onChange,
+  onDragging,
+}: {
+  index: number;
+  colors: ThemeColors;
+  onChange: (i: number) => void;
+  onDragging: (dragging: boolean) => void;
+}) {
+  const [width, setWidth] = useState(0);
+  const [dragX, setDragX] = useState<number | null>(null);
+  const widthRef = useRef(0);
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const onDraggingRef = useRef(onDragging);
+  onDraggingRef.current = onDragging;
 
-const TRANSLATION_OPTIONS: { label: string; value: Settings['defaultTranslation'] }[] = [
-  { label: 'KJV', value: 'kjv' },
-  { label: 'WEB', value: 'web' },
-  { label: 'ASV', value: 'asv' },
-];
+  const trackLeft = useRef<number | null>(null);
+  const stops = FONT_SIZES.length - 1;
+  const snap = (x: number) => Math.round((Math.min(Math.max(x, 0), widthRef.current) / widthRef.current) * stops);
 
-interface PickerState {
-  visible: boolean;
-  title: string;
-  key: keyof Settings;
-  options: { label: string; value: string }[];
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (e) => {
+        // Children ignore touches, so locationX is relative to the track itself.
+        const x = e.nativeEvent.locationX;
+        trackLeft.current = e.nativeEvent.pageX - x;
+        onDraggingRef.current(true);
+        setDragX(x);
+        const i = snap(x);
+        if (i !== indexRef.current) onChangeRef.current(i);
+      },
+      onPanResponderMove: (e) => {
+        // Follow the finger relative to the track, whichever child received the touch.
+        const left = trackLeft.current;
+        const fx =
+          left != null
+            ? Math.min(Math.max(e.nativeEvent.pageX - left, 0), widthRef.current)
+            : e.nativeEvent.locationX;
+        setDragX(fx);
+        const i = snap(fx);
+        if (i !== indexRef.current) onChangeRef.current(i);
+      },
+      onPanResponderRelease: () => {
+        setDragX(null);
+        onDraggingRef.current(false);
+      },
+      onPanResponderTerminate: () => {
+        setDragX(null);
+        onDraggingRef.current(false);
+      },
+    })
+  ).current;
+
+  const onLayout = (e: LayoutChangeEvent) => {
+    widthRef.current = e.nativeEvent.layout.width;
+    setWidth(e.nativeEvent.layout.width);
+  };
+
+  const thumbX = dragX ?? (index / stops) * width;
+
+  return (
+    <View style={styles.sliderRow}>
+      <Pressable hitSlop={10} onPress={() => index > 0 && onChange(index - 1)} accessibilityLabel="Smaller text">
+        <Text style={[styles.sliderA, { color: colors.text, fontSize: 13 }]}>A</Text>
+      </Pressable>
+      <View
+        style={styles.sliderHit}
+        onLayout={onLayout}
+        {...pan.panHandlers}
+        accessibilityRole="adjustable"
+        accessibilityLabel="Text size"
+        accessibilityValue={{ text: FONT_SIZES[index].label }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === 'increment' && index < stops) onChange(index + 1);
+          if (e.nativeEvent.actionName === 'decrement' && index > 0) onChange(index - 1);
+        }}
+      >
+        <View pointerEvents="none" style={[styles.sliderTrack, { backgroundColor: colors.fill }]}>
+          <View style={[styles.sliderFill, { width: thumbX, backgroundColor: colors.accent }]} />
+        </View>
+        {FONT_SIZES.map((_, i) => (
+          <View
+            key={i}
+            pointerEvents="none"
+            style={[
+              styles.sliderTick,
+              { left: (i / stops) * width - 1, backgroundColor: i / stops <= thumbX / (width || 1) ? colors.accent : colors.textSecondary + '88' },
+            ]}
+          />
+        ))}
+        <View pointerEvents="none" style={[styles.sliderThumb, { left: thumbX - 13 }]} />
+      </View>
+      <Pressable hitSlop={10} onPress={() => index < stops && onChange(index + 1)} accessibilityLabel="Larger text">
+        <Text style={[styles.sliderA, { color: colors.text, fontSize: 21 }]}>A</Text>
+      </Pressable>
+    </View>
+  );
 }
 
+/* ------------------------------------------------------------------ */
+/* Segmented control (translation)                                     */
+/* ------------------------------------------------------------------ */
+
+function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  colors,
+  isDark,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  colors: ThemeColors;
+  isDark: boolean;
+}) {
+  return (
+    <View style={[styles.segment, { backgroundColor: colors.fill }]} accessibilityRole="radiogroup">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            onPress={() => !on && onChange(o.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+            style={[
+              styles.segmentItem,
+              on && [styles.segmentOn, { backgroundColor: isDark ? '#636366' : '#FFFFFF' }],
+            ]}
+          >
+            <Text style={[styles.segmentText, { color: colors.text, fontWeight: on ? '600' : '500' }]}>
+              {o.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Link rows                                                           */
+/* ------------------------------------------------------------------ */
+
+function LinkRow({
+  icon,
+  label,
+  trailing,
+  colors,
+  onPress,
+  last,
+}: {
+  icon: IconName;
+  label: string;
+  trailing: 'chevronRight' | 'external';
+  colors: ThemeColors;
+  onPress: () => void;
+  last?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole={trailing === 'external' ? 'link' : 'button'}
+      style={({ pressed }) => [styles.linkRow, pressed && { backgroundColor: colors.fill }]}
+    >
+      <Icon name={icon} size={20} color={colors.accent} />
+      <View
+        style={[
+          styles.linkBody,
+          !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
+        ]}
+      >
+        <Text style={[styles.linkLabel, { color: colors.text }]} numberOfLines={1}>
+          {label}
+        </Text>
+        <Icon name={trailing} size={13} color={colors.textSecondary} weight="semibold" />
+      </View>
+    </Pressable>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Screen                                                              */
+/* ------------------------------------------------------------------ */
+
 export default function SettingsScreen() {
-  const { state, colors, updateSetting, deleteAllNotes } = useApp();
+  const { state, colors, isDark, updateSetting, deleteAllNotes } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { settings } = state;
 
-  const [picker, setPicker] = useState<PickerState>({
-    visible: false,
-    title: '',
-    key: 'theme',
-    options: [],
-  });
+  // iOS grouped style: page is the darker/greyer layer, cards sit on top.
+  const pageBg = isDark ? colors.background : colors.secondaryBg;
+  const cardBg = isDark ? colors.secondaryBg : colors.background;
+
+  const sizeIndex = Math.max(0, FONT_SIZES.findIndex((f) => f.value === settings.fontSize));
+
+  const setTheme = useCallback(
+    (v: Settings['theme']) => {
+      if (v === settings.theme) return;
+      haptic.selection();
+      updateSetting('theme', v);
+    },
+    [settings.theme, updateSetting]
+  );
+
+  const setSize = useCallback(
+    (i: number) => {
+      haptic.selection();
+      updateSetting('fontSize', FONT_SIZES[i].value);
+    },
+    [updateSetting]
+  );
+
+  const setTranslation = useCallback(
+    (v: Settings['defaultTranslation']) => {
+      haptic.selection();
+      updateSetting('defaultTranslation', v);
+    },
+    [updateSetting]
+  );
 
   const handleDeleteAll = useCallback(() => {
     haptic.warning();
-    Alert.alert(
-      'Delete all notes?',
-      'Every note will be permanently deleted. This can\'t be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete All', style: 'destructive', onPress: deleteAllNotes },
-      ]
-    );
+    Alert.alert('Delete all notes?', "Every note will be permanently deleted. This can't be undone.", [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete All', style: 'destructive', onPress: deleteAllNotes },
+    ]);
   }, [deleteAllNotes]);
 
-  const showPicker = useCallback(
-    (title: string, key: keyof Settings, options: { label: string; value: string }[]) => {
-      if (Platform.OS === 'ios') {
-        const labels = [...options.map((o) => o.label), 'Cancel'];
-        ActionSheetIOS.showActionSheetWithOptions(
-          { title, options: labels, cancelButtonIndex: labels.length - 1, tintColor: colors.accent },
-          (index) => {
-            if (index < options.length) {
-              haptic.selection();
-              updateSetting(key, options[index].value);
-            }
-          }
-        );
-      } else {
-        setPicker({ visible: true, title, key, options });
-      }
-    },
-    [updateSetting, colors.accent]
-  );
-
-  const handlePickerSelect = useCallback(
-    (value: string) => {
-      haptic.selection();
-      updateSetting(picker.key, value);
-      setPicker((p) => ({ ...p, visible: false }));
-    },
-    [picker.key, updateSetting]
-  );
-
-  const getLabel = (key: keyof Settings, options: { label: string; value: string }[]) => {
-    return options.find((o) => o.value === settings[key])?.label ?? '';
-  };
+  const [scrollEnabled, setScrollEnabled] = useState(true);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.secondaryBg }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 2, backgroundColor: colors.secondaryBg }]}>
+    <View style={[styles.container, { backgroundColor: pageBg }]}>
+      <View style={[styles.nav, { paddingTop: insets.top }]}>
         <Pressable
           onPress={() => router.back()}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel="Back to notes"
           style={({ pressed }) => [styles.backButton, { opacity: pressed ? 0.45 : 1 }]}
         >
           <Icon name="back" size={22} color={colors.accent} weight="semibold" />
           <Text style={[styles.backLabel, { color: colors.accent }]}>Notes</Text>
         </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>Settings</Text>
-        <View style={{ width: 80 }} />
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
-        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Appearance</Text>
-        <View style={[styles.section, { backgroundColor: colors.background }]}>
-          <SettingsRow
-            icon="theme"
-            iconBg="#5E5CE6"
-            label="Theme"
-            value={getLabel('theme', THEME_OPTIONS)}
-            colors={colors}
-            onPress={() => showPicker('Theme', 'theme', THEME_OPTIONS)}
-          />
-          <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
-          <SettingsRow
-            icon="textSize"
-            iconBg="#0A84FF"
-            label="Text Size"
-            value={getLabel('fontSize', FONT_SIZE_OPTIONS)}
-            colors={colors}
-            onPress={() => showPicker('Text Size', 'fontSize', FONT_SIZE_OPTIONS)}
-          />
-        </View>
-
-        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Bible</Text>
-        <View style={[styles.section, { backgroundColor: colors.background }]}>
-          <SettingsRow
-            icon="book"
-            iconBg={colors.accent}
-            label="Default Translation"
-            value={getLabel('defaultTranslation', TRANSLATION_OPTIONS)}
-            colors={colors}
-            onPress={() => showPicker('Default Translation', 'defaultTranslation', TRANSLATION_OPTIONS)}
-          />
-        </View>
-        <Text style={[styles.sectionFooter, { color: colors.textSecondary }]}>
-          KJV works offline. WEB and ASV need an internet connection the first time each verse is opened.
+      <ScrollView
+        scrollEnabled={scrollEnabled}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={[styles.largeTitle, { color: colors.text }]} accessibilityRole="header">
+          Settings
         </Text>
 
-        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Data</Text>
-        <View style={[styles.section, { backgroundColor: colors.background }]}>
-          <SettingsRow
-            icon="trash"
-            iconBg={colors.danger}
-            label="Delete All Notes"
+        {/* Appearance */}
+        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Appearance</Text>
+        <View style={styles.themeRow} accessibilityRole="radiogroup">
+          <ThemeOption label="Light" value="light" selected={settings.theme === 'light'} colors={colors} onPress={() => setTheme('light')} />
+          <ThemeOption label="Dark" value="dark" selected={settings.theme === 'dark'} colors={colors} onPress={() => setTheme('dark')} />
+          <ThemeOption label="Automatic" value="system" selected={settings.theme === 'system'} colors={colors} onPress={() => setTheme('system')} />
+        </View>
+
+        {/* Text size */}
+        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Text Size</Text>
+        <View style={[styles.card, styles.cardPad, { backgroundColor: cardBg }]}>
+          <View style={[styles.preview, { borderLeftColor: colors.accent }]}>
+            <Text
+              style={[
+                styles.previewText,
+                { color: colors.text, fontSize: FONT_SIZES[sizeIndex].px, lineHeight: FONT_SIZES[sizeIndex].px * 1.45 },
+              ]}
+            >
+              In the beginning was the Word, and the Word was with God.
+            </Text>
+            <Text style={[styles.previewRef, { color: colors.accentText }]}>JOHN 1:1 · KJV</Text>
+          </View>
+          <SizeSlider index={sizeIndex} colors={colors} onChange={setSize} onDragging={(d) => setScrollEnabled(!d)} />
+        </View>
+
+        {/* Bible translation */}
+        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Bible Translation</Text>
+        <View style={[styles.card, styles.cardPad, { backgroundColor: cardBg }]}>
+          <View style={styles.blockLabelRow}>
+            <Text style={[styles.blockLabel, { color: colors.text }]}>Default translation</Text>
+            <Text style={[styles.blockHint, { color: colors.textSecondary }]}>
+              {settings.defaultTranslation === 'kjv' ? 'Works offline' : 'Needs internet'}
+            </Text>
+          </View>
+          <Segmented
+            options={TRANSLATIONS}
+            value={settings.defaultTranslation}
+            onChange={setTranslation}
             colors={colors}
-            onPress={handleDeleteAll}
-            destructive
-            trailing="none"
+            isDark={isDark}
           />
         </View>
 
-        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>About</Text>
-        <View style={[styles.section, { backgroundColor: colors.background }]}>
-          <SettingsRow
-            icon="book"
-            iconBg={colors.accent}
-            label="Show Welcome Screen"
-            colors={colors}
+        {/* Support */}
+        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Support</Text>
+        <View style={[styles.card, { backgroundColor: cardBg }]}>
+          <LinkRow icon="help" label="Help & Support" trailing="external" colors={colors} onPress={() => openLink(SUPPORT_URL)} />
+          <LinkRow
+            icon="mail"
+            label="Contact Us"
             trailing="chevronRight"
+            colors={colors}
+            onPress={() => openLink(`mailto:${SUPPORT_EMAIL}?subject=Scriptures%20app`, true)}
+          />
+          <LinkRow icon="privacy" label="Privacy Policy" trailing="external" colors={colors} onPress={() => openLink(PRIVACY_URL)} />
+          <LinkRow
+            icon="sparkles"
+            label="Show Welcome Screen"
+            trailing="chevronRight"
+            colors={colors}
+            last
             onPress={async () => {
               haptic.selection();
               await updateSetting('onboarded', '0');
               router.back();
             }}
           />
-          <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
-          <SettingsRow
-            icon="help"
-            iconBg="#30B0C7"
-            label="Help & Support"
-            colors={colors}
-            trailing="external"
-            onPress={() => openLink(SUPPORT_URL)}
-          />
-          <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
-          <SettingsRow
-            icon="mail"
-            iconBg="#34C759"
-            label="Contact Us"
-            value={SUPPORT_EMAIL}
-            colors={colors}
-            trailing="none"
-            onPress={() => openLink(`mailto:${SUPPORT_EMAIL}?subject=Scriptures%20app`, true)}
-          />
-          <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
-          <SettingsRow
-            icon="privacy"
-            iconBg="#5856D6"
-            label="Privacy Policy"
-            colors={colors}
-            trailing="external"
-            onPress={() => openLink(PRIVACY_URL)}
-          />
-          <View style={[styles.rowSeparator, { backgroundColor: colors.separator }]} />
-          <SettingsRow
-            icon="info"
-            iconBg="#8E8E93"
-            label="Scriptures"
-            value="Version 1.0.0"
-            colors={colors}
-            trailing="none"
-          />
         </View>
-        <Text style={[styles.tagline, { color: colors.textSecondary }]}>
-          Where your notes meet the Word.
-        </Text>
-      </ScrollView>
 
-      {/* Android picker modal */}
-      {Platform.OS === 'android' && (
-        <Modal
-          visible={picker.visible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setPicker((p) => ({ ...p, visible: false }))}
+        {/* Danger + version */}
+        <Pressable
+          onPress={handleDeleteAll}
+          accessibilityRole="button"
+          hitSlop={8}
+          style={({ pressed }) => [styles.deleteButton, { opacity: pressed ? 0.5 : 1 }]}
         >
-          <Pressable
-            style={styles.pickerOverlay}
-            onPress={() => setPicker((p) => ({ ...p, visible: false }))}
-          >
-            <View style={[styles.pickerDropdown, { backgroundColor: colors.secondaryBg }]}>
-              <Text style={[styles.pickerTitle, { color: colors.textSecondary }]}>
-                {picker.title}
-              </Text>
-              <View style={[styles.pickerDivider, { backgroundColor: colors.separator }]} />
-              {picker.options.map((option, index) => (
-                <React.Fragment key={option.value}>
-                  <Pressable
-                    style={styles.pickerItem}
-                    onPress={() => handlePickerSelect(option.value)}
-                  >
-                    <Text
-                      style={[
-                        styles.pickerItemText,
-                        { color: colors.text },
-                        settings[picker.key] === option.value && {
-                          color: colors.accent,
-                          fontWeight: '600',
-                        },
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                    {settings[picker.key] === option.value && (
-                      <Icon name="check" size={20} color={colors.accent} />
-                    )}
-                  </Pressable>
-                  {index < picker.options.length - 1 && (
-                    <View style={[styles.pickerDivider, { backgroundColor: colors.separator }]} />
-                  )}
-                </React.Fragment>
-              ))}
-              <View style={[styles.pickerDivider, { backgroundColor: colors.separator }]} />
-              <Pressable
-                style={styles.pickerItem}
-                onPress={() => setPicker((p) => ({ ...p, visible: false }))}
-              >
-                <Text style={[styles.pickerItemText, { color: colors.textSecondary }]}>
-                  Cancel
-                </Text>
-              </Pressable>
-            </View>
-          </Pressable>
-        </Modal>
-      )}
+          <Text style={[styles.deleteText, { color: colors.danger }]}>Delete All Notes</Text>
+        </Pressable>
+        <Text style={[styles.version, { color: colors.textSecondary }]}>Scriptures {APP_VERSION}</Text>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingLeft: 8,
-    paddingRight: 16,
-    paddingBottom: 4,
-  },
-  backButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 44,
-    width: 80,
-    gap: 2,
-  },
-  backLabel: {
-    fontSize: 17,
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '600',
-  },
+  container: { flex: 1 },
+  nav: { paddingLeft: 8, paddingBottom: 0 },
+  backButton: { flexDirection: 'row', alignItems: 'center', height: 44, alignSelf: 'flex-start', gap: 2, paddingRight: 12 },
+  backLabel: { fontSize: 17 },
+  largeTitle: { fontSize: 34, fontWeight: '700', letterSpacing: 0.37, paddingHorizontal: 20, paddingTop: 2, paddingBottom: 4 },
+
   sectionHeader: {
     fontSize: 13,
-    paddingHorizontal: 32,
-    paddingTop: 24,
-    paddingBottom: 7,
+    paddingHorizontal: 36,
+    paddingTop: 22,
+    paddingBottom: 8,
     textTransform: 'uppercase',
-    letterSpacing: 0.2,
+    letterSpacing: 0.3,
   },
-  sectionFooter: {
-    fontSize: 13,
-    lineHeight: 18,
-    paddingHorizontal: 32,
-    paddingTop: 7,
-  },
-  section: {
-    marginHorizontal: 16,
+  card: { marginHorizontal: 16, borderRadius: 14, overflow: 'hidden' },
+  cardPad: { paddingHorizontal: 16, paddingVertical: 14 },
+
+  // Theme
+  themeRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 20 },
+  themeOption: { flex: 1, alignItems: 'center' },
+  themePreview: {
+    width: '100%',
+    height: 96,
     borderRadius: 12,
+    borderWidth: 2,
     overflow: 'hidden',
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    minHeight: 48,
-    gap: 12,
-  },
-  iconTile: {
-    width: 30,
-    height: 30,
-    borderRadius: 7,
+  miniInner: { paddingHorizontal: 9, paddingVertical: 10 },
+  miniLine: { height: 5, borderRadius: 3, marginBottom: 6 },
+  miniCard: { height: 19, borderRadius: 5, borderLeftWidth: 3, marginTop: 3, marginBottom: 8 },
+  themeLabel: { fontSize: 13, marginTop: 8, marginBottom: 7 },
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowLabel: {
-    flex: 1,
-    fontSize: 17,
-  },
-  rowRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  rowValue: {
-    fontSize: 17,
-  },
-  rowSeparator: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 56,
-  },
-  tagline: {
-    fontSize: 13,
-    textAlign: 'center',
-    paddingTop: 28,
-    fontStyle: 'italic',
-  },
-  pickerOverlay: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
-  pickerDropdown: {
-    borderRadius: 12,
-    minWidth: 260,
-    elevation: 8,
+
+  // Text size
+  preview: { borderLeftWidth: 3, paddingLeft: 12 },
+  previewText: { fontFamily: SERIF },
+  previewRef: { fontSize: 12, fontWeight: '600', letterSpacing: 0.6, marginTop: 6 },
+  sliderRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 16 },
+  sliderA: { fontWeight: '500' },
+  sliderHit: { flex: 1, height: 36, justifyContent: 'center' },
+  sliderTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
+  sliderFill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 2 },
+  sliderTick: { position: 'absolute', top: 15, width: 2, height: 6, borderRadius: 1 },
+  sliderThumb: {
+    position: 'absolute',
+    top: 5,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#FFFFFF',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    overflow: 'hidden',
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
-  pickerTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 12,
-    textAlign: 'center',
+
+  // Translation
+  blockLabelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 },
+  blockLabel: { fontSize: 15 },
+  blockHint: { fontSize: 13 },
+  segment: { flexDirection: 'row', borderRadius: 9, padding: 2 },
+  segmentItem: { flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 7 },
+  segmentOn: {
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
   },
-  pickerItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-  },
-  pickerItemText: {
-    fontSize: 16,
-  },
-  pickerDivider: {
-    height: StyleSheet.hairlineWidth,
-  },
+  segmentText: { fontSize: 13 },
+
+  // Links
+  linkRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, gap: 14, minHeight: 48 },
+  linkBody: { flex: 1, flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', paddingRight: 16, gap: 8 },
+  linkLabel: { flex: 1, fontSize: 17 },
+
+  // Footer
+  deleteButton: { alignSelf: 'center', marginTop: 26, paddingVertical: 6, paddingHorizontal: 12 },
+  deleteText: { fontSize: 16 },
+  version: { textAlign: 'center', fontSize: 12, marginTop: 6 },
 });

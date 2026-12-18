@@ -38,6 +38,7 @@ const ICONS = {
   help: { ios: 'questionmark.circle', android: 'help-outline' },
   mail: { ios: 'envelope', android: 'mail-outline' },
   external: { ios: 'arrow.up.right', android: 'open-in-new' },
+  sparkles: { ios: 'sparkles', android: 'auto-awesome' },
 } as const;
 
 export type IconName = keyof typeof ICONS;
