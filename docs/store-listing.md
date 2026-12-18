@@ -17,7 +17,7 @@ Everything you need to paste into App Store Connect and Google Play Console.
 | Privacy policy URL | https://vibecodewithace.github.io/Sermonotes/privacy.html |
 | Support URL | https://vibecodewithace.github.io/Sermonotes/support.html |
 | Marketing URL (optional) | https://vibecodewithace.github.io/Sermonotes/ |
-| Support email | scripturesapp@gmail.com |
+| Support email | thescripturesapp@gmail.com |
 
 ## Promotional text (iOS, 170 max)
 
