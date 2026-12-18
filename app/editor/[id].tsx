@@ -22,6 +22,7 @@ import { VerseSheet } from '../../src/components/VerseSheet';
 import { Icon } from '../../src/components/Icon';
 import { IconButton } from '../../src/components/IconButton';
 import { haptic } from '../../src/utils/haptics';
+import { BrandGlow } from '../../src/components/BrandGlow';
 import { formatRelativeDate } from '../../src/utils/dateHelpers';
 import { isHtmlContent, plainTextToHtml, htmlToPlainText, stripHtml } from '../../src/utils/htmlHelpers';
 
@@ -242,6 +243,7 @@ export default function NoteEditorScreen() {
       style={[styles.container, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <BrandGlow isDark={isDark} />
 
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + 2 }]}>
@@ -252,8 +254,8 @@ export default function NoteEditorScreen() {
           accessibilityLabel="Back to notes"
           style={({ pressed }) => [styles.backButton, { opacity: pressed ? 0.45 : 1 }]}
         >
-          <Icon name="back" size={22} color={colors.accent} weight="semibold" />
-          <Text style={[styles.backLabel, { color: colors.accent }]}>Notes</Text>
+          <Icon name="back" size={22} color={colors.brandText} weight="semibold" />
+          <Text style={[styles.backLabel, { color: colors.brandText }]}>Notes</Text>
         </Pressable>
 
         <View style={styles.headerRight}>
@@ -266,13 +268,13 @@ export default function NoteEditorScreen() {
           </Animated.View>
           <IconButton
             name="undo"
-            color={colors.accent}
+            color={colors.brandText}
             accessibilityLabel="Undo"
             onPress={() => editorRef.current?.undo()}
           />
           <IconButton
             name="more"
-            color={colors.accent}
+            color={colors.brandText}
             accessibilityLabel="More options"
             onPress={handleMenu}
           />

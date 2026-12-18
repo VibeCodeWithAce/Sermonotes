@@ -22,6 +22,7 @@ import { Welcome } from '../src/components/Welcome';
 import { Note } from '../src/types';
 import { Icon } from '../src/components/Icon';
 import { IconButton } from '../src/components/IconButton';
+import { BrandGlow } from '../src/components/BrandGlow';
 import { haptic } from '../src/utils/haptics';
 import { isHtmlContent, stripHtml, htmlToPlainText } from '../src/utils/htmlHelpers';
 import { groupNotesByDate, NoteSection } from '../src/utils/dateHelpers';
@@ -219,9 +220,10 @@ export default function NotesListScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: pageBg }]}>
+      <BrandGlow isDark={isDark} />
 
-      {/* Navigation bar */}
-      <View style={[styles.navBar, { paddingTop: insets.top, backgroundColor: pageBg }]}>
+      {/* Navigation bar (transparent so the glow shows through; the list starts below it) */}
+      <View style={[styles.navBar, { paddingTop: insets.top }]}>
         <View style={styles.navSide} />
         <Animated.Text style={[styles.compactTitle, { color: colors.text, opacity: compactTitleOpacity }]}>
           Notes
@@ -229,7 +231,7 @@ export default function NotesListScreen() {
         <View style={[styles.navSide, { alignItems: 'flex-end' }]}>
           <IconButton
             name="settings"
-            color={colors.accent}
+            color={colors.brandText}
             accessibilityLabel="Settings"
             onPress={() => router.push('/settings')}
           />
@@ -289,7 +291,7 @@ export default function NotesListScreen() {
         style={({ pressed }) => [
           styles.composeButton,
           {
-            backgroundColor: colors.accent,
+            backgroundColor: colors.brand,
             bottom: insets.bottom + 20,
             transform: [{ scale: pressed ? 0.94 : 1 }],
           },

@@ -39,4 +39,8 @@ export type ThemeColors = {
   fill: string;
   danger: string;
   toolbar: string;
+  /** The icon's red: compose button, nav buttons, top glow */
+  brand: string;
+  /** Red tuned for text and icons on this background */
+  brandText: string;
 };

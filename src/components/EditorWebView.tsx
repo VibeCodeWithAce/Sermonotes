@@ -106,7 +106,8 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
         initialTitle,
         dateLabel,
         textColor: colors.text,
-        backgroundColor: colors.background,
+        // Transparent so the screen's red glow shows behind the title.
+        backgroundColor: 'transparent',
         placeholderColor: colors.textSecondary,
         accentTextColor: colors.accentText,
         fontSize,
@@ -118,7 +119,7 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
       sendCommand({
         type: 'set-theme',
         text: colors.text,
-        background: colors.background,
+        background: 'transparent',
         placeholder: colors.textSecondary,
         accentText: colors.accentText,
       });
@@ -166,7 +167,7 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
       <WebView
         ref={webViewRef}
         source={{ html }}
-        style={[styles.webview, { backgroundColor: colors.background }]}
+        style={[styles.webview, { backgroundColor: 'transparent' }]}
         originWhitelist={['*']}
         javaScriptEnabled
         scrollEnabled

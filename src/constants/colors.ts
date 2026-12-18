@@ -13,6 +13,8 @@ export const lightColors: ThemeColors = {
   fill: 'rgba(118, 118, 128, 0.12)',
   danger: '#FF3B30',
   toolbar: '#F8F8F8',
+  brand: '#B3433A',
+  brandText: '#B3433A',
 };
 
 export const darkColors: ThemeColors = {
@@ -28,4 +30,6 @@ export const darkColors: ThemeColors = {
   fill: 'rgba(118, 118, 128, 0.24)',
   danger: '#FF453A',
   toolbar: '#1C1C1E',
+  brand: '#B3433A',
+  brandText: '#FF6B5E',
 };
