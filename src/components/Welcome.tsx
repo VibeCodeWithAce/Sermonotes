@@ -1,97 +1,196 @@
-import React, { useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable, Image, Animated, Platform, ScrollView } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  Image,
+  Animated,
+  Easing,
+  Platform,
+  ScrollView,
+  AccessibilityInfo,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeColors } from '../types';
-import { Icon, IconName } from './Icon';
 import { haptic } from '../utils/haptics';
 
 const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
+
+// The welcome screen is always dark with the icon's red at the top, whatever the theme.
+const GOLD = '#D4A853';
+const C = {
+  text: '#FFFFFF',
+  muted: '#9A9AA0',
+  noteBg: '#1C1C1E',
+  noteBody: '#E5E5EA',
+  noteMeta: '#8E8E93',
+  verseBg: '#2A2418',
+  verseText: '#F2EBDD',
+  refBg: 'rgba(212,168,83,0.18)',
+  refPressed: 'rgba(212,168,83,0.38)',
+};
+
+const LEAD = 'Pastor opened with ';
+const REF = 'John 3:16';
+const TAIL = ' and spoke about grace';
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Props {
   colors: ThemeColors;
   onDone: () => void;
 }
 
-function Step({
-  icon,
-  title,
-  children,
-  colors,
-  delay,
-}: {
-  icon: IconName;
-  title: string;
-  children: React.ReactNode;
-  colors: ThemeColors;
-  delay: number;
-}) {
-  const anim = useRef(new Animated.Value(0)).current;
+/** A sample note that types a reference, "taps" it, and shows the verse appear. */
+function DemoNote() {
+  const [refChars, setRefChars] = useState(0);
+  const [tailChars, setTailChars] = useState(0);
+  const [highlight, setHighlight] = useState<'none' | 'on' | 'pressed'>('none');
+  const [cursorOn, setCursorOn] = useState(true);
+
+  const enter = useRef(new Animated.Value(0)).current;
+  const verse = useRef(new Animated.Value(0)).current;
+
   useEffect(() => {
-    Animated.timing(anim, { toValue: 1, duration: 450, delay, useNativeDriver: true }).start();
+    let cancelled = false;
+    const blink = setInterval(() => setCursorOn((c) => !c), 530);
+
+    const showFinal = () => {
+      setRefChars(REF.length);
+      setTailChars(TAIL.length);
+      setHighlight('on');
+      enter.setValue(1);
+      verse.setValue(1);
+    };
+
+    (async () => {
+      const reduceMotion = await AccessibilityInfo.isReduceMotionEnabled().catch(() => false);
+      if (cancelled) return;
+      if (reduceMotion) return showFinal();
+
+      Animated.timing(enter, {
+        toValue: 1,
+        duration: 600,
+        delay: 250,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+      await wait(1100);
+
+      // Type the reference.
+      for (let i = 1; i <= REF.length && !cancelled; i++) {
+        setRefChars(i);
+        await wait(75);
+      }
+      if (cancelled) return;
+      await wait(250);
+      setHighlight('on'); // detected
+      await wait(700);
+
+      // "Tap" it.
+      setHighlight('pressed');
+      await wait(180);
+      if (cancelled) return;
+      setHighlight('on');
+      Animated.spring(verse, { toValue: 1, useNativeDriver: true, damping: 18, stiffness: 160 }).start();
+      await wait(650);
+
+      // Finish the sentence.
+      for (let i = 1; i <= TAIL.length && !cancelled; i++) {
+        setTailChars(i);
+        await wait(45);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      clearInterval(blink);
+    };
   }, []);
+
+  const refStyle =
+    highlight === 'none'
+      ? { color: C.noteBody }
+      : { color: GOLD, fontWeight: '600' as const, backgroundColor: highlight === 'pressed' ? C.refPressed : C.refBg };
+
   return (
     <Animated.View
       style={[
-        styles.step,
+        styles.note,
         {
-          opacity: anim,
-          transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
+          opacity: enter,
+          transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
         },
       ]}
+      accessible
+      accessibilityLabel="Example note. Typing John 3:16 highlights it, and tapping it brings the verse into your note."
     >
-      <View style={[styles.stepIcon, { backgroundColor: colors.accentLight }]}>
-        <Icon name={icon} size={20} color={colors.accent} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.stepTitle, { color: colors.text }]}>{title}</Text>
-        <View>{children}</View>
-      </View>
+      <Text style={styles.noteMeta}>SUNDAY SERVICE · 14:06</Text>
+      <Text style={styles.noteTitle}>God so loved</Text>
+      <Text style={styles.noteBody}>
+        {LEAD}
+        <Text style={refStyle}>{REF.slice(0, refChars)}</Text>
+        {TAIL.slice(0, tailChars)}
+        <Text style={{ color: cursorOn ? GOLD : 'transparent', fontWeight: '300' }}>|</Text>
+      </Text>
+
+      <Animated.View
+        style={[
+          styles.verse,
+          {
+            opacity: verse,
+            transform: [
+              { translateY: verse.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) },
+              { scale: verse.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
+            ],
+          },
+        ]}
+      >
+        <Text style={styles.verseText}>For God so loved the world, that he gave his only begotten Son…</Text>
+        <Text style={styles.verseRef}>JOHN 3:16 · KJV</Text>
+      </Animated.View>
     </Animated.View>
   );
 }
 
-export function Welcome({ colors, onDone }: Props) {
+export function Welcome({ onDone }: Props) {
   const insets = useSafeAreaInsets();
-  const body = { color: colors.textSecondary, fontSize: 15, lineHeight: 21 };
+  const fade = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(fade, { toValue: 1, duration: 500, useNativeDriver: true }).start();
+  }, []);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={styles.container}>
+      <StatusBar style="light" />
+      <LinearGradient
+        colors={['#B3433A', '#7A2420', '#000000']}
+        locations={[0, 0.34, 0.54]}
+        style={StyleSheet.absoluteFill}
+      />
+
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 48 }]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 28 }]}
         showsVerticalScrollIndicator={false}
+        bounces={false}
       >
-        <Image source={require('../../assets/app-icon.png')} style={styles.appIcon} />
-        <Text style={[styles.title, { color: colors.text }]}>Scriptures</Text>
-        <Text style={[styles.tagline, { color: colors.textSecondary }]}>Where your notes meet the Word.</Text>
+        <Animated.View style={[styles.brand, { opacity: fade }]}>
+          <Image source={require('../../assets/app-icon.png')} style={styles.appIcon} />
+          <Text style={styles.title} accessibilityRole="header">
+            Scriptures
+          </Text>
+          <Text style={styles.tagline}>Where your notes meet the Word.</Text>
+        </Animated.View>
 
-        <View style={styles.steps}>
-          <Step icon="compose" title="Write as you listen" colors={colors} delay={150}>
-            <Text style={body}>Capture the sermon in a clean, distraction-free notebook.</Text>
-          </Step>
+        <DemoNote />
 
-          <Step icon="book" title="Type any verse" colors={colors} delay={300}>
-            <Text style={body}>
-              References like{' '}
-              <Text style={[styles.ref, { color: colors.accentText, backgroundColor: colors.accentLight }]}>
-                {' '}John 3:16{' '}
-              </Text>{' '}
-              light up as you write.
-            </Text>
-          </Step>
-
-          <Step icon="insert" title="Tap to bring it in" colors={colors} delay={450}>
-            <Text style={body}>Tap a highlighted reference to read it and insert the verse into your note.</Text>
-            <View style={[styles.card, { backgroundColor: colors.accentLight, borderLeftColor: colors.accent }]}>
-              <Text style={[styles.cardText, { color: colors.text }]}>
-                For God so loved the world, that he gave his only begotten Son…
-              </Text>
-              <Text style={[styles.cardRef, { color: colors.accentText }]}>John 3:16 · KJV</Text>
-            </View>
-          </Step>
-        </View>
-
-        <Text style={[styles.offline, { color: colors.textSecondary }]}>
-          The King James Version works offline, so you're ready even without signal.
+        <Text style={styles.caption}>
+          <Text style={styles.captionStrong}>Type a verse, tap it, and it's in your note.</Text>
+          {'\n'}King James works offline.
         </Text>
       </ScrollView>
 
@@ -102,10 +201,7 @@ export function Welcome({ colors, onDone }: Props) {
             onDone();
           }}
           accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.button,
-            { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },
-          ]}
+          style={({ pressed }) => [styles.button, { opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }]}
         >
           <Text style={styles.buttonText}>Get started</Text>
         </Pressable>
@@ -115,28 +211,51 @@ export function Welcome({ colors, onDone }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { paddingHorizontal: 28, paddingBottom: 24, alignItems: 'center' },
-  appIcon: { width: 84, height: 84, borderRadius: 19, marginBottom: 18 },
-  title: { fontFamily: SERIF, fontSize: 34, fontWeight: '700', letterSpacing: 0.2 },
-  tagline: { fontSize: 16, marginTop: 6, fontStyle: 'italic' },
-  steps: { alignSelf: 'stretch', marginTop: 40, gap: 26 },
-  step: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
-  stepIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  stepTitle: { fontSize: 17, fontWeight: '600', marginBottom: 3 },
-  ref: { fontWeight: '600', borderRadius: 4, overflow: 'hidden' },
-  card: {
-    marginTop: 10,
+  container: { flex: 1, backgroundColor: '#000' },
+  content: { paddingHorizontal: 24, paddingBottom: 24 },
+
+  brand: { alignItems: 'center' },
+  appIcon: {
+    width: 76,
+    height: 76,
+    borderRadius: 18,
+  },
+  title: { fontFamily: SERIF, fontSize: 34, fontWeight: '600', color: C.text, marginTop: 14 },
+  tagline: { fontFamily: SERIF, fontStyle: 'italic', fontSize: 15.5, color: 'rgba(255,255,255,0.78)', marginTop: 3 },
+
+  note: {
+    marginTop: 30,
+    backgroundColor: C.noteBg,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 18,
+    shadowColor: '#000',
+    shadowOpacity: 0.55,
+    shadowRadius: 25,
+    shadowOffset: { width: 0, height: 20 },
+    elevation: 12,
+  },
+  noteMeta: { fontSize: 11, color: C.noteMeta, letterSpacing: 0.5 },
+  noteTitle: { fontSize: 19, fontWeight: '700', color: C.text, marginTop: 3, marginBottom: 9 },
+  noteBody: { fontSize: 15, lineHeight: 23, color: C.noteBody },
+
+  verse: {
+    marginTop: 12,
+    backgroundColor: C.verseBg,
     borderLeftWidth: 3,
-    borderTopRightRadius: 10,
-    borderBottomRightRadius: 10,
+    borderLeftColor: GOLD,
+    borderRadius: 8,
     paddingVertical: 10,
     paddingHorizontal: 12,
   },
-  cardText: { fontFamily: SERIF, fontSize: 15, lineHeight: 22 },
-  cardRef: { fontSize: 12, fontWeight: '600', marginTop: 5 },
-  offline: { fontSize: 13, textAlign: 'center', marginTop: 32, lineHeight: 18, paddingHorizontal: 12 },
+  verseText: { fontFamily: SERIF, fontSize: 14.5, lineHeight: 21, color: C.verseText },
+  verseRef: { fontSize: 11, fontWeight: '600', color: GOLD, letterSpacing: 0.4, marginTop: 5 },
+
+  caption: { textAlign: 'center', color: C.muted, fontSize: 15.5, lineHeight: 23, marginTop: 26, paddingHorizontal: 12 },
+  captionStrong: { color: C.text, fontWeight: '600' },
+
   footer: { paddingHorizontal: 24, paddingTop: 8 },
-  button: { height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
+  button: { height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: GOLD },
+  buttonText: { color: '#1A1408', fontSize: 17, fontWeight: '600' },
 });
