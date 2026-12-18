@@ -14,7 +14,9 @@ Everything you need to paste into App Store Connect and Google Play Console.
 | Secondary category | Reference |
 | Age rating | 4+ (iOS) / Everyone (Google Play) |
 | Price | Free |
-| Privacy policy URL | Link to the published privacy page (must be shared publicly) |
+| Privacy policy URL | https://vibecodewithace.github.io/Sermonotes/privacy.html |
+| Support URL | https://vibecodewithace.github.io/Sermonotes/support.html |
+| Marketing URL (optional) | https://vibecodewithace.github.io/Sermonotes/ |
 | Support email | scripturesapp@gmail.com |
 
 ## Promotional text (iOS, 170 max)

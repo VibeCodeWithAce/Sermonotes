@@ -1,5 +1,5 @@
-// Public pages linked from the app and the store listings.
+// Public pages linked from the app and the store listings (GitHub Pages, served from docs/).
 // Change these in one place if the pages move.
-export const PRIVACY_URL = 'https://claude.ai/artifact/8J6Z6KYgvWHbfxFnoABwK4';
-export const SUPPORT_URL = 'https://claude.ai/artifact/9SVgjhgFUGhSrquNPeG7m2';
+export const PRIVACY_URL = 'https://vibecodewithace.github.io/Sermonotes/privacy.html';
+export const SUPPORT_URL = 'https://vibecodewithace.github.io/Sermonotes/support.html';
 export const SUPPORT_EMAIL = 'scripturesapp@gmail.com';
