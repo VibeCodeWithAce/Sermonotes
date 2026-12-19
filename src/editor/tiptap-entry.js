@@ -42,6 +42,16 @@ const VerseReference = Mark.create({
         key: new PluginKey('verseReferenceClick'),
         props: {
           handleClick(view, pos, event) {
+            // Only open the verse when the tap lands on the highlighted
+            // reference itself. ProseMirror maps a tap anywhere on the line
+            // (e.g. in the empty space after "John 3:16") to the nearest text
+            // position, which can sit inside the mark, so check the element
+            // that was actually touched. Any other tap just places the cursor.
+            const target = event && event.target;
+            const onRef =
+              target && target.closest && target.closest('[data-verse-ref]');
+            if (!onRef || !view.dom.contains(onRef)) return false;
+
             const resolved = view.state.doc.resolve(pos);
             const marks = resolved.marks();
             const verseMark = marks.find((m) => m.type.name === 'verseReference');

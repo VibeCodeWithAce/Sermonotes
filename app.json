@@ -10,14 +10,12 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.scripturesapp.notes",
-      "buildNumber": "1",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "package": "com.scripturesapp.notes",
-      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
@@ -60,6 +58,12 @@
         "projectId": "fd1df178-57f0-4d59-803d-a25e397b6011"
       }
     },
-    "owner": "vibecodewithace"
+    "owner": "vibecodewithace",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/fd1df178-57f0-4d59-803d-a25e397b6011"
+    }
   }
 }
