@@ -211,7 +211,7 @@ export default function NoteEditorScreen() {
   }, []);
 
   const handleVerseInsert = useCallback(
-    (reference: string, text: string, translation: string, verses: { verse: number; text: string }[]) => {
+    (reference: string, text: string, translation: string, verses: { verse: number; text: string; red?: [number, number][] }[]) => {
       haptic.success();
       setVerseSheetVisible(false);
       editorRef.current?.insertVerseText(reference, text, translation, tappedEndPosRef.current, verses);

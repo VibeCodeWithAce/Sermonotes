@@ -145,6 +145,7 @@ export function VerseSheet({
 
   const ready = !loading && !error && !!verseText;
   const showNumbers = verses.length > 1 && verses.every((v) => v.verse > 0);
+  const hasRed = verses.some((v) => v.red && v.red.length);
 
   const handleCopy = async () => {
     if (!ready) return;
@@ -279,14 +280,24 @@ export function VerseSheet({
             ) : (
               <View style={[styles.quote, { borderLeftColor: colors.accent, backgroundColor: colors.accentLight }]}>
                 <Text style={[styles.verseText, { color: colors.text }]} selectable>
-                  {showNumbers
+                  {showNumbers || hasRed
                     ? verses.map((v, i) => (
-                        <Text key={v.verse}>
-                          <Text style={[styles.verseNum, { color: colors.accentText }]}>
-                            {v.verse}
-                            {'\u2009'}
-                          </Text>
-                          {v.text}
+                        <Text key={`${v.verse}-${i}`}>
+                          {showNumbers && (
+                            <Text style={[styles.verseNum, { color: colors.accentText }]}>
+                              {v.verse}
+                              {'\u2009'}
+                            </Text>
+                          )}
+                          {segments(v).map((seg, j) =>
+                            seg.red ? (
+                              <Text key={j} style={[styles.wordsOfJesus, { color: colors.brandText }]}>
+                                {seg.text}
+                              </Text>
+                            ) : (
+                              seg.text
+                            )
+                          )}
                           {i < verses.length - 1 ? ' ' : ''}
                         </Text>
                       ))
@@ -340,6 +351,20 @@ export function VerseSheet({
       </View>
     </Modal>
   );
+}
+
+/** Split a verse into plain and words-of-Jesus pieces. */
+function segments(v: VersePart): { text: string; red: boolean }[] {
+  if (!v.red || !v.red.length) return [{ text: v.text, red: false }];
+  const out: { text: string; red: boolean }[] = [];
+  let at = 0;
+  for (const [a, b] of v.red) {
+    if (a > at) out.push({ text: v.text.slice(at, a), red: false });
+    out.push({ text: v.text.slice(a, b), red: true });
+    at = b;
+  }
+  if (at < v.text.length) out.push({ text: v.text.slice(at), red: false });
+  return out;
 }
 
 const styles = StyleSheet.create({
@@ -432,6 +457,7 @@ const styles = StyleSheet.create({
     paddingLeft: 16,
     paddingRight: 14,
   },
+  wordsOfJesus: { fontStyle: 'italic' },
   verseText: {
     fontFamily: SERIF,
     fontSize: 18,

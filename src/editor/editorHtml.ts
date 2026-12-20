@@ -8,6 +8,7 @@ interface EditorHtmlOptions {
   backgroundColor: string;
   placeholderColor: string;
   accentTextColor?: string;
+  jesusColor?: string;
   fontSize?: number;
 }
 
@@ -20,6 +21,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
     backgroundColor,
     placeholderColor,
     accentTextColor = '#8F6F33',
+    jesusColor = '#B3433A',
     fontSize = 17,
   } = options;
 
@@ -40,6 +42,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
       --font-size: ${fontSize}px;
       --accent: #C9A86C;
       --accent-text: ${accentTextColor};
+      --wj: ${jesusColor};
     }
     .verse-ref {
       color: var(--accent-text);
@@ -149,6 +152,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
       margin-right: 2px;
     }
     .scripture-card sup.vn:not(:first-child) { margin-left: 1px; }
+    .scripture-card .wj { color: var(--wj); font-style: italic; }
     .scripture-card .sc-ref {
       font-size: 13px;
       font-weight: 600;
@@ -336,20 +340,39 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
             }
           });
 
-          // Step 2: Scan text nodes and apply marks
-          doc.descendants(function(node, pos) {
-            if (!node.isText) return;
-            // Skip nodes that have both italic and underline (inserted verse text)
-            var hasItalic = node.marks.some(function(m) { return m.type.name === 'italic'; });
-            var hasUnderline = node.marks.some(function(m) { return m.type.name === 'underline'; });
-            if (hasItalic && hasUnderline) return;
-
-            var found = findReferences(node.text);
+          // Step 2: Scan each paragraph as a whole and apply marks.
+          // Text is split into separate nodes wherever marks change, so a
+          // reference that was highlighted as "John 3" and then extended with
+          // ":1" lives in two nodes. Joining the paragraph's text first lets
+          // the parser see "John 3:1" again.
+          doc.descendants(function(block, blockPos) {
+            if (!block.isTextblock) return true;
+            var text = '';
+            var map = []; // map[i] = document position of character i
+            block.forEach(function(child, offset) {
+              var start = blockPos + 1 + offset;
+              var legacy = child.isText &&
+                child.marks.some(function(m) { return m.type.name === 'italic'; }) &&
+                child.marks.some(function(m) { return m.type.name === 'underline'; });
+              if (child.isText && !legacy) {
+                for (var k = 0; k < child.text.length; k++) {
+                  text += child.text[k];
+                  map.push(start + k);
+                }
+              } else {
+                // Inline non-text (e.g. line break) or old inserted-verse text:
+                // a newline keeps references from joining across it.
+                var n = child.isText ? child.text.length : 1;
+                for (var j = 0; j < n; j++) { text += '\\n'; map.push(start + j); }
+              }
+            });
+            var found = findReferences(text);
             for (var i = 0; i < found.length; i++) {
-              var from = pos + found[i].index;
-              var to = from + found[i].length;
-              tr.addMark(from, to, markType.create({ reference: found[i].reference }));
+              var a = found[i].index, b = a + found[i].length - 1;
+              if (b >= map.length) continue;
+              tr.addMark(map[a], map[b] + 1, markType.create({ reference: found[i].reference }));
             }
+            return false;
           });
 
           if (tr.steps.length > 0) {
@@ -454,6 +477,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
               root.setProperty('--bg', cmd.background);
               root.setProperty('--placeholder', cmd.placeholder);
               if (cmd.accentText) root.setProperty('--accent-text', cmd.accentText);
+              if (cmd.jesus) root.setProperty('--wj', cmd.jesus);
               break;
             case 'set-date-label':
               dateLabel = cmd.label || '';
@@ -508,7 +532,10 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
                   reference: cmd.reference,
                   translation: cmd.translation,
                   text: cmd.text,
-                  verses: Array.isArray(cmd.verses) && cmd.verses.length > 1 && cmd.verses.every(function(v) { return v.verse > 0; })
+                  verses: Array.isArray(cmd.verses) && (
+                      (cmd.verses.length > 1 && cmd.verses.every(function(v) { return v.verse > 0; })) ||
+                      cmd.verses.some(function(v) { return v.red && v.red.length; })
+                    )
                     ? cmd.verses
                     : null,
                 });

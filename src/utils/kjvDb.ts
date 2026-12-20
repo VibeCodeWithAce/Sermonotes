@@ -1,3 +1,4 @@
+import { RED_LETTER } from '../constants/redLetter';
 import * as SQLite from 'expo-sqlite';
 import { importDatabaseFromAssetAsync } from 'expo-sqlite';
 import { parseCanonicalReference } from './referenceParser';
@@ -73,6 +74,16 @@ function toDbBookName(canonical: string): string {
 export interface VersePart {
   verse: number;
   text: string;
+  /** Words of Jesus: [start, end) character ranges within `text` (KJV only). */
+  red?: [number, number][];
+}
+
+function redFor(bookId: number, chapter: number, verse: number, text: string): [number, number][] | undefined {
+  const r = RED_LETTER[`${bookId}:${chapter}:${verse}`];
+  if (!r) return undefined;
+  if (r === 1) return [[0, text.length]];
+  const [a, b] = r;
+  return a < b && b <= text.length ? [[a, b]] : undefined;
 }
 
 export async function lookupKjvVerse(reference: string): Promise<VersePart[] | null> {
@@ -104,7 +115,11 @@ export async function lookupKjvVerse(reference: string): Promise<VersePart[] | n
     }
 
     if (rows.length === 0) return null;
-    return rows.map((r) => ({ verse: r.verse, text: r.text.trim() }));
+    return rows.map((r) => {
+      const text = r.text.trim();
+      const red = redFor(bookRow.id, parsed.chapter, r.verse, text);
+      return red ? { verse: r.verse, text, red } : { verse: r.verse, text };
+    });
   } catch (err) {
     console.warn('KJV lookup failed', err);
     throw err;

@@ -7,6 +7,9 @@ import Placeholder from '@tiptap/extension-placeholder';
 
 const VerseReference = Mark.create({
   name: 'verseReference',
+  // Typing right after a reference shouldn't extend the highlight; detection
+  // re-reads the whole line and decides (e.g. "John 3" + ":1" -> "John 3:1").
+  inclusive: false,
 
   addAttributes() {
     return {
@@ -166,22 +169,58 @@ function handleEnterNearCard(editor) {
   });
 }
 
-/** Read numbered verses back from a saved card: <sup class="vn">2</sup>text … */
+/**
+ * Read verses back from a saved card:
+ *   <sup class="vn">2</sup>text <span class="wj">words of Jesus</span> …
+ * Returns null for a plain single-verse card (it only needs `text`).
+ */
 function parseVerseParts(el) {
   const p = el.querySelector('.sc-text');
-  if (!p || !p.querySelector('sup.vn')) return null;
+  if (!p) return null;
+  if (!p.querySelector('sup.vn') && !p.querySelector('span.wj')) return null;
   const verses = [];
   let current = null;
+  const ensure = () => {
+    if (!current) { current = { verse: 0, text: '', red: [] }; verses.push(current); }
+    return current;
+  };
   p.childNodes.forEach((child) => {
     if (child.nodeType === 1 && child.tagName === 'SUP' && child.classList.contains('vn')) {
-      current = { verse: parseInt(child.textContent, 10) || 0, text: '' };
+      current = { verse: parseInt(child.textContent, 10) || 0, text: '', red: [] };
       verses.push(current);
-    } else if (current) {
-      current.text += child.textContent || '';
+      return;
     }
+    const v = ensure();
+    const t = child.textContent || '';
+    if (child.nodeType === 1 && child.tagName === 'SPAN' && child.classList.contains('wj')) {
+      v.red.push([v.text.length, v.text.length + t.length]);
+    }
+    v.text += t;
   });
-  verses.forEach((v) => { v.text = v.text.trim(); });
-  return verses.length > 1 ? verses : null;
+  verses.forEach((v) => {
+    const lead = v.text.length - v.text.replace(/^\s+/, '').length;
+    v.text = v.text.trim();
+    v.red = v.red
+      .map(([a, b]) => [Math.max(0, a - lead), Math.min(v.text.length, b - lead)])
+      .filter(([a, b]) => a < b);
+    if (!v.red.length) delete v.red;
+  });
+  return verses.length > 1 || verses.some((v) => v.red) ? verses : null;
+}
+
+/** Split a verse into plain and words-of-Jesus pieces. */
+function verseSegments(v) {
+  const text = String(v.text || '');
+  if (!Array.isArray(v.red) || !v.red.length) return [{ text, red: false }];
+  const out = [];
+  let at = 0;
+  v.red.forEach(([a, b]) => {
+    if (a > at) out.push({ text: text.slice(at, a), red: false });
+    if (b > a) out.push({ text: text.slice(a, b), red: true });
+    at = Math.max(at, b);
+  });
+  if (at < text.length) out.push({ text: text.slice(at), red: false });
+  return out;
 }
 
 const ScriptureCard = Node.create({
@@ -235,11 +274,17 @@ const ScriptureCard = Node.create({
   renderHTML({ node, HTMLAttributes }) {
     const verses = node.attrs.verses;
     let textSpec = ['p', { class: 'sc-text' }, node.attrs.text];
-    if (Array.isArray(verses) && verses.length > 1) {
+    const multi = Array.isArray(verses) && verses.length > 1;
+    const anyRed = Array.isArray(verses) && verses.some((v) => Array.isArray(v.red) && v.red.length);
+    if (multi || anyRed) {
       const children = [];
       verses.forEach((v, i) => {
-        children.push(['sup', { class: 'vn' }, String(v.verse)]);
-        children.push(v.text + (i < verses.length - 1 ? ' ' : ''));
+        if (multi) children.push(['sup', { class: 'vn' }, String(v.verse)]);
+        verseSegments(v).forEach((seg) => {
+          if (!seg.text) return;
+          children.push(seg.red ? ['span', { class: 'wj' }, seg.text] : seg.text);
+        });
+        if (i < verses.length - 1) children.push(' ');
       });
       textSpec = ['p', { class: 'sc-text' }].concat(children);
     }

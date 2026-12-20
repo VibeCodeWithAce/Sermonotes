@@ -37,7 +37,7 @@ export interface EditorWebViewRef {
     text: string,
     translation: string,
     endPos?: number | null,
-    verses?: { verse: number; text: string }[]
+    verses?: { verse: number; text: string; red?: [number, number][] }[]
   ) => void;
 }
 
@@ -110,6 +110,7 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
         backgroundColor: 'transparent',
         placeholderColor: colors.textSecondary,
         accentTextColor: colors.accentText,
+        jesusColor: colors.brandText,
         fontSize,
       })
     );
@@ -122,8 +123,9 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
         background: 'transparent',
         placeholder: colors.textSecondary,
         accentText: colors.accentText,
+        jesus: colors.brandText,
       });
-    }, [colors.text, colors.background, colors.textSecondary, colors.accentText, sendCommand]);
+    }, [colors.text, colors.background, colors.textSecondary, colors.accentText, colors.brandText, sendCommand]);
 
     useEffect(() => {
       if (!readyRef.current) return;
