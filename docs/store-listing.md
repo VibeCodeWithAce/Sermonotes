@@ -10,8 +10,8 @@ Everything you need to paste into App Store Connect and Google Play Console.
 | Subtitle (iOS, 30 max) | Where your notes meet the Word |
 | Bundle ID / package | `com.scripturesapp.notes` |
 | Version | 1.0.0 |
-| Primary category | Productivity |
-| Secondary category | Reference |
+| Primary category | Reference |
+| Secondary category | Productivity |
 | Age rating | 4+ (iOS) / Everyone (Google Play) |
 | Price | Free |
 | Privacy policy URL | https://vibecodewithace.github.io/Sermonotes/privacy.html |
