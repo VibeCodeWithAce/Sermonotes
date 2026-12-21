@@ -25,9 +25,13 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
     fontSize = 17,
   } = options;
 
-  const escapedContent = JSON.stringify(initialContent);
-  const escapedTitle = JSON.stringify(initialTitle);
-  const escapedDateLabel = JSON.stringify(dateLabel);
+  // JSON inside a <script> tag: escape "<" (so text like "</script>" can't end
+  // the tag early) and the two line separators JavaScript treats as newlines.
+  const toScript = (v: string) =>
+    JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const escapedContent = toScript(initialContent);
+  const escapedTitle = toScript(initialTitle);
+  const escapedDateLabel = toScript(dateLabel);
 
   return `<!DOCTYPE html>
 <html>

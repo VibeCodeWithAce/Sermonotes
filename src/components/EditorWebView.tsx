@@ -140,11 +140,14 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
         } catch {
           return;
         }
+        if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
         switch (msg.type) {
           case 'content-change':
+            if (typeof msg.html !== 'string') return;
             onContentChange(msg.html);
             break;
           case 'title-change':
+            if (typeof msg.title !== 'string') return;
             onTitleChange(msg.title);
             break;
           case 'selection-change':
@@ -155,6 +158,7 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
             if (autoFocusTitle) sendCommand({ type: 'focus-title' });
             break;
           case 'verse-tap':
+            if (typeof msg.reference !== 'string') return;
             onVerseTap?.(msg.reference, typeof msg.endPos === 'number' ? msg.endPos : null);
             break;
           case 'editor-error':
@@ -171,6 +175,20 @@ export const EditorWebView = forwardRef<EditorWebViewRef, Props>(
         source={{ html }}
         style={[styles.webview, { backgroundColor: 'transparent' }]}
         originWhitelist={['*']}
+        // The editor is a local page. Never let it navigate anywhere else: a
+        // page loaded in here could talk to the app through postMessage.
+        onShouldStartLoadWithRequest={(req) =>
+          req.url === 'about:blank' || req.url.startsWith('about:') || req.url.startsWith('data:')
+        }
+        setSupportMultipleWindows={false}
+        javaScriptCanOpenWindowsAutomatically={false}
+        allowFileAccess={false}
+        allowFileAccessFromFileURLs={false}
+        allowUniversalAccessFromFileURLs={false}
+        allowsLinkPreview={false}
+        dataDetectorTypes="none"
+        mixedContentMode="never"
+        cacheEnabled={false}
         javaScriptEnabled
         scrollEnabled
         onMessage={handleMessage}
