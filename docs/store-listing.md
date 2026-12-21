@@ -21,7 +21,7 @@ Everything you need to paste into App Store Connect and Google Play Console.
 
 ## Promotional text (iOS, 170 max)
 
-Type any verse while you take sermon notes and Scriptures highlights it. Tap to read it and drop the full verse into your notes. Works offline with the KJV.
+Type any verse while you take sermon notes and it lights up. Tap to read it and drop the full verse into your notes, with the words of Jesus in red. Works offline.
 
 ## Keywords (iOS, 100 max, no spaces)
 
@@ -55,7 +55,11 @@ TYPE ANY VERSE
 TAP TO BRING IT IN
 • Read the verse in KJV, WEB or ASV
 • Insert it as a scripture card, or copy and share it
+• The words of Jesus appear in red, like a red-letter Bible (KJV)
 • The King James Version is built in and works fully offline
+
+STAY FOCUSED IN SERVICE
+• Church Mode shows you how to silence notifications automatically whenever Scriptures is open
 
 PRIVATE BY DESIGN
 • Your notes stay on your device
