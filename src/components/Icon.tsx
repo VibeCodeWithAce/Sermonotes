@@ -41,6 +41,10 @@ const ICONS = {
   sparkles: { ios: 'sparkles', android: 'auto-awesome' },
   churchMode: { ios: 'bell.slash', android: 'notifications-off' },
   person: { ios: 'person.2', android: 'people-outline' },
+  moon: { ios: 'moon.fill', android: 'dark-mode' },
+  plus: { ios: 'plus', android: 'add' },
+  location: { ios: 'mappin.and.ellipse', android: 'place' },
+  arrowRight: { ios: 'arrow.right', android: 'arrow-forward' },
 } as const;
 
 export type IconName = keyof typeof ICONS;
