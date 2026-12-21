@@ -39,6 +39,8 @@ const ICONS = {
   mail: { ios: 'envelope', android: 'mail-outline' },
   external: { ios: 'arrow.up.right', android: 'open-in-new' },
   sparkles: { ios: 'sparkles', android: 'auto-awesome' },
+  churchMode: { ios: 'bell.slash', android: 'notifications-off' },
+  person: { ios: 'person.2', android: 'people-outline' },
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -453,6 +453,25 @@ export default function SettingsScreen() {
           />
         </View>
 
+        {/* Church Mode */}
+        <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>During Service</Text>
+        <View style={[styles.card, { backgroundColor: cardBg }]}>
+          <LinkRow
+            icon="churchMode"
+            label="Church Mode"
+            trailing="chevronRight"
+            colors={colors}
+            last
+            onPress={() => {
+              haptic.selection();
+              router.push('/church-mode');
+            }}
+          />
+        </View>
+        <Text style={[styles.sectionFooter, { color: colors.textSecondary }]}>
+          Silence notifications automatically while you take notes.
+        </Text>
+
         {/* Support */}
         <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Support</Text>
         <View style={[styles.card, { backgroundColor: cardBg }]}>
@@ -510,6 +529,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   card: { marginHorizontal: 16, borderRadius: 14, overflow: 'hidden' },
+  sectionFooter: { fontSize: 13, lineHeight: 18, paddingHorizontal: 36, paddingTop: 7 },
   cardPad: { paddingHorizontal: 16, paddingVertical: 14 },
 
   // Theme
