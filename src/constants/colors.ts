@@ -15,6 +15,7 @@ export const lightColors: ThemeColors = {
   toolbar: '#F8F8F8',
   brand: '#B3433A',
   brandText: '#B3433A',
+  selected: 'rgba(179, 67, 58, 0.16)',
 };
 
 export const darkColors: ThemeColors = {
@@ -32,4 +33,5 @@ export const darkColors: ThemeColors = {
   toolbar: '#1C1C1E',
   brand: '#B3433A',
   brandText: '#FF6B5E',
+  selected: 'rgba(179, 67, 58, 0.45)',
 };

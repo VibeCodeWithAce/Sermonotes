@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeColors } from '../types';
+import { useLayout } from '../utils/useLayout';
 import { haptic } from '../utils/haptics';
 
 const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
@@ -158,6 +159,7 @@ function DemoNote() {
 
 export function Welcome({ onDone }: Props) {
   const insets = useSafeAreaInsets();
+  const { isWide } = useLayout();
   const fade = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -174,16 +176,16 @@ export function Welcome({ onDone }: Props) {
       />
 
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 28 }]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 28 }, isWide && styles.contentWide]}
         showsVerticalScrollIndicator={false}
         bounces={false}
       >
         <Animated.View style={[styles.brand, { opacity: fade }]}>
-          <Image source={require('../../assets/app-icon.png')} style={styles.appIcon} />
-          <Text style={styles.title} accessibilityRole="header">
+          <Image source={require('../../assets/app-icon.png')} style={[styles.appIcon, isWide && styles.appIconWide]} />
+          <Text style={[styles.title, isWide && styles.titleWide]} accessibilityRole="header">
             Scriptures
           </Text>
-          <Text style={styles.tagline}>Where your notes meet the Word.</Text>
+          <Text style={[styles.tagline, isWide && styles.taglineWide]}>Where your notes meet the Word.</Text>
         </Animated.View>
 
         <DemoNote />
@@ -191,7 +193,7 @@ export function Welcome({ onDone }: Props) {
         <Text style={[styles.caption, styles.captionStrong]}>Type a verse, tap it, and it's in your note.</Text>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
+      <View style={[styles.footer, { paddingBottom: insets.bottom + (isWide ? 40 : 16) }, isWide && styles.footerWide]}>
         <Pressable
           onPress={() => {
             haptic.success();
@@ -210,6 +212,13 @@ export function Welcome({ onDone }: Props) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   content: { paddingHorizontal: 24, paddingBottom: 24 },
+
+  // iPad: the same column, centred on the bigger screen
+  contentWide: { flexGrow: 1, justifyContent: 'center', width: '100%', maxWidth: 588, alignSelf: 'center' },
+  appIconWide: { width: 112, height: 112, borderRadius: 26 },
+  titleWide: { fontSize: 50 },
+  taglineWide: { fontSize: 20, marginTop: 6 },
+  footerWide: { width: '100%', maxWidth: 448, alignSelf: 'center' },
 
   brand: { alignItems: 'center' },
   appIcon: {

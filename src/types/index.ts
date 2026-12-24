@@ -43,4 +43,6 @@ export type ThemeColors = {
   brand: string;
   /** Red tuned for text and icons on this background */
   brandText: string;
+  /** Tint over the open note's row in the iPad sidebar */
+  selected: string;
 };

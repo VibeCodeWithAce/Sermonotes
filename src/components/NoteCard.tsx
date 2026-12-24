@@ -14,6 +14,7 @@ interface Props {
   colors: ThemeColors;
   isFirst: boolean;
   isLast: boolean;
+  selected?: boolean;
   onPress: () => void;
   onLongPress: () => void;
   onTogglePin: () => void;
@@ -22,7 +23,7 @@ interface Props {
 
 const ACTION_WIDTH = 76;
 
-export function NoteCard({ note, colors, isFirst, isLast, onPress, onLongPress, onTogglePin, onDelete }: Props) {
+export function NoteCard({ note, colors, isFirst, isLast, selected, onPress, onLongPress, onTogglePin, onDelete }: Props) {
   const swipeRef = useRef<SwipeableMethods>(null);
   const title = note.title?.trim() || 'New Note';
   const preview = getPreview(note.content) || 'No additional text';
@@ -82,12 +83,14 @@ export function NoteCard({ note, colors, isFirst, isLast, onPress, onLongPress, 
           delayLongPress={350}
           accessibilityRole="button"
           accessibilityLabel={`${title}, ${dateStr}`}
+          accessibilityState={{ selected: !!selected }}
           // The row must stay opaque: colors.fill is translucent, and the pin/delete
           // actions sit behind the row, so a translucent pressed state showed them through.
           style={[styles.row, { backgroundColor: colors.elevated }]}
         >
           {({ pressed }) => (
           <>
+          {selected && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.selected }]} />}
           {pressed && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.fill }]} />}
           <View style={styles.titleRow}>
             {note.pinned ? <Icon name="pin" size={12} color={colors.accent} style={styles.pinIcon} /> : null}

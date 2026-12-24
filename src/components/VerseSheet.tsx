@@ -6,7 +6,6 @@ import {
   StyleSheet,
   Modal,
   Animated,
-  Dimensions,
   ActivityIndicator,
   ScrollView,
   PanResponder,
@@ -22,6 +21,7 @@ import { normalizeReference } from '../utils/referenceParser';
 import { Icon } from './Icon';
 import { haptic } from '../utils/haptics';
 import { useApp } from '../context/AppContext';
+import { useLayout } from '../utils/useLayout';
 
 type Translation = 'kjv' | 'web' | 'asv';
 
@@ -33,6 +33,8 @@ interface Props {
   db: SQLite.SQLiteDatabase;
   onInsert: (reference: string, text: string, translation: string, verses: VersePart[]) => void;
   onClose: () => void;
+  /** iPad: width of the notes list, so the card centres over the note. */
+  leadingInset?: number;
 }
 
 const TRANSLATIONS: Array<{ key: Translation; label: string }> = [
@@ -41,7 +43,6 @@ const TRANSLATIONS: Array<{ key: Translation; label: string }> = [
   { key: 'asv', label: 'ASV' },
 ];
 
-const SCREEN_HEIGHT = Dimensions.get('window').height;
 const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
 
 function displayReference(ref: string) {
@@ -56,7 +57,10 @@ export function VerseSheet({
   db,
   onInsert,
   onClose,
+  leadingInset = 0,
 }: Props) {
+  // iPad shows a centred card; phones keep the bottom sheet.
+  const { height, isWide: asCard } = useLayout();
   const insets = useSafeAreaInsets();
   const { refreshStatusBar } = useApp();
   const progress = useRef(new Animated.Value(0)).current; // 0 hidden, 1 shown
@@ -130,7 +134,7 @@ export function VerseSheet({
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+        onMoveShouldSetPanResponder: (_, g) => !asCard && g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
         onPanResponderMove: (_, g) => dragY.setValue(Math.max(0, g.dy)),
         onPanResponderRelease: (_, g) => {
           if (g.dy > 110 || g.vy > 1.1) {
@@ -140,7 +144,7 @@ export function VerseSheet({
           }
         },
       }),
-    [onClose]
+    [onClose, asCard]
   );
 
   const ready = !loading && !error && !!verseText;
@@ -172,7 +176,7 @@ export function VerseSheet({
   if (!mounted) return null;
 
   const translateY = Animated.add(
-    progress.interpolate({ inputRange: [0, 1], outputRange: [SCREEN_HEIGHT * 0.6, 0] }),
+    progress.interpolate({ inputRange: [0, 1], outputRange: [asCard ? 24 : height * 0.6, 0] }),
     dragY
   );
 
@@ -182,10 +186,11 @@ export function VerseSheet({
       transparent
       animationType="none"
       statusBarTranslucent
+      supportedOrientations={['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right']}
       onRequestClose={onClose}
       onDismiss={refreshStatusBar}
     >
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, asCard && [styles.overlayCard, { paddingLeft: leadingInset }]]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close">
           <Animated.View
             style={[
@@ -204,14 +209,18 @@ export function VerseSheet({
             styles.sheet,
             {
               backgroundColor: colors.elevated,
+              maxHeight: height * 0.7,
               paddingBottom: Math.max(insets.bottom, 16) + 8,
               transform: [{ translateY }],
             },
+            asCard && [styles.card, { opacity: progress }],
           ]}
         >
-          <View style={styles.handleRow}>
-            <View style={[styles.handle, { backgroundColor: colors.separator }]} />
-          </View>
+          {!asCard && (
+            <View style={styles.handleRow}>
+              <View style={[styles.handle, { backgroundColor: colors.separator }]} />
+            </View>
+          )}
 
           {/* Header */}
           <View style={styles.headerRow}>
@@ -265,7 +274,7 @@ export function VerseSheet({
 
           {/* Verse */}
           <ScrollView
-            style={styles.verseScroll}
+            style={{ maxHeight: height * (asCard ? 0.42 : 0.32) }}
             contentContainerStyle={styles.verseContent}
             showsVerticalScrollIndicator={false}
           >
@@ -372,10 +381,26 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
+  overlayCard: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  card: {
+    width: 540,
+    maxWidth: '88%',
+    borderRadius: 24,
+    paddingTop: 22,
+    paddingBottom: 22,
+    paddingHorizontal: 24,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 40,
+    shadowOffset: { width: 0, height: 18 },
+    elevation: 16,
+  },
   sheet: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: SCREEN_HEIGHT * 0.7,
     paddingHorizontal: 20,
   },
   handleRow: {
@@ -436,9 +461,6 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     fontSize: 13,
-  },
-  verseScroll: {
-    maxHeight: SCREEN_HEIGHT * 0.32,
   },
   verseContent: {
     paddingBottom: 4,

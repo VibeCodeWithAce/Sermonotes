@@ -18,11 +18,12 @@ import { Settings, ThemeColors } from '../src/types';
 import { Icon, IconName } from '../src/components/Icon';
 import { haptic } from '../src/utils/haptics';
 import { lightColors, darkColors } from '../src/constants/colors';
+import { useLayout } from '../src/utils/useLayout';
 import { BrandGlow } from '../src/components/BrandGlow';
 import { PRIVACY_URL, SUPPORT_URL, SUPPORT_EMAIL } from '../src/constants/links';
 
 const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const THUMB = 22;
 
 // Must match FONT_SIZE_MAP in app/editor/[id].tsx so the preview is honest.
@@ -342,7 +343,12 @@ export default function SettingsScreen() {
   const { state, colors, isDark, updateSetting, deleteAllNotes } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width, isWide, twoColumns } = useLayout();
   const { settings } = state;
+
+  // iPad: a centred page, in two columns when there is room
+  const pageWidth = isWide ? Math.min(width, twoColumns ? 1080 : 680) : width;
+  const side = (width - pageWidth) / 2;
 
   // iOS grouped style: page is the darker/greyer layer, cards sit on top.
   const pageBg = isDark ? colors.background : colors.secondaryBg;
@@ -388,7 +394,7 @@ export default function SettingsScreen() {
   return (
     <View style={[styles.container, { backgroundColor: pageBg }]}>
       <BrandGlow isDark={isDark} />
-      <View style={[styles.nav, { paddingTop: insets.top }]}>
+      <View style={[styles.nav, { paddingTop: insets.top, marginLeft: side }]}>
         <Pressable
           onPress={() => router.back()}
           hitSlop={8}
@@ -403,13 +409,15 @@ export default function SettingsScreen() {
 
       <ScrollView
         scrollEnabled={scrollEnabled}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 28, paddingHorizontal: side }}
         showsVerticalScrollIndicator={false}
       >
         <Text style={[styles.largeTitle, { color: colors.text }]} accessibilityRole="header">
           Settings
         </Text>
 
+        <View style={twoColumns && styles.columns}>
+        <View style={twoColumns && styles.column}>
         {/* Appearance */}
         <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Appearance</Text>
         <View style={styles.themeRow} accessibilityRole="radiogroup">
@@ -435,6 +443,9 @@ export default function SettingsScreen() {
           <SizeSlider index={sizeIndex} colors={colors} onChange={setSize} onDragging={(d) => setScrollEnabled(!d)} />
         </View>
 
+        </View>
+
+        <View style={twoColumns && styles.column}>
         {/* Bible translation */}
         <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Bible Translation</Text>
         <View style={[styles.card, styles.cardPad, { backgroundColor: cardBg }]}>
@@ -508,6 +519,8 @@ export default function SettingsScreen() {
           <Text style={[styles.deleteText, { color: colors.danger }]}>Delete All Notes</Text>
         </Pressable>
         <Text style={[styles.version, { color: colors.textSecondary }]}>Scriptures {APP_VERSION}</Text>
+        </View>
+        </View>
       </ScrollView>
     </View>
   );
@@ -515,6 +528,8 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  columns: { flexDirection: 'row', alignItems: 'flex-start' },
+  column: { flex: 1 },
   nav: { paddingLeft: 8, paddingBottom: 0 },
   backButton: { flexDirection: 'row', alignItems: 'center', height: 44, alignSelf: 'flex-start', gap: 2, paddingRight: 12 },
   backLabel: { fontSize: 17 },

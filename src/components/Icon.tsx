@@ -9,6 +9,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
  */
 const ICONS = {
   settings: { ios: 'gearshape', android: 'settings' },
+  sidebar: { ios: 'sidebar.left', android: 'view-sidebar' },
   compose: { ios: 'square.and.pencil', android: 'edit-note' },
   search: { ios: 'magnifyingglass', android: 'search' },
   back: { ios: 'chevron.left', android: 'arrow-back' },

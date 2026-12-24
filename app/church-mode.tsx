@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking, Platform, Image } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLayout } from '../src/utils/useLayout';
 import { useApp } from '../src/context/AppContext';
 import { ThemeColors } from '../src/types';
 import { Icon, IconName } from '../src/components/Icon';
@@ -138,6 +139,9 @@ export default function ChurchModeScreen() {
   const pageBg = isDark ? colors.background : colors.secondaryBg;
   const cardBg = isDark ? colors.secondaryBg : colors.background;
   const isIOS = Platform.OS === 'ios';
+  const isPad = Platform.OS === 'ios' && Platform.isPad;
+  const { width, isWide } = useLayout();
+  const side = isWide ? (width - Math.min(width, 640)) / 2 : 0; // iPad: centred column
 
   const pillText = (t: string) => <Text style={[styles.pillText, { color: colors.text }]}>{t}</Text>;
 
@@ -157,7 +161,7 @@ export default function ChurchModeScreen() {
   return (
     <View style={[styles.container, { backgroundColor: pageBg }]}>
       <BrandGlow isDark={isDark} />
-      <View style={[styles.nav, { paddingTop: insets.top }]}>
+      <View style={[styles.nav, { paddingTop: insets.top, marginLeft: side }]}>
         <Pressable
           onPress={() => router.back()}
           hitSlop={8}
@@ -170,7 +174,7 @@ export default function ChurchModeScreen() {
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32, paddingHorizontal: side }} showsVerticalScrollIndicator={false}>
         <Text style={[styles.largeTitle, { color: colors.text }]} accessibilityRole="header">
           Church Mode
         </Text>
@@ -190,14 +194,14 @@ export default function ChurchModeScreen() {
             </View>
           </View>
           <Text style={[styles.heroText, { color: colors.text }]}>
-            {isIOS ? 'Your phone goes quiet whenever Scriptures is open. ' : 'Keep your phone quiet during the service. '}
+            {isIOS ? `Your ${isPad ? 'iPad' : 'phone'} goes quiet whenever Scriptures is open. ` : 'Keep your phone quiet during the service. '}
             <Text style={{ color: colors.textSecondary }}>{isIOS ? 'About 30 seconds to set up.' : 'Two quick steps.'}</Text>
           </Text>
         </View>
 
         {isIOS ? (
           <>
-            <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Two quick steps in iPhone Settings</Text>
+            <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>Two quick steps in {isPad ? 'iPad' : 'iPhone'} Settings</Text>
             <View style={[styles.card, { backgroundColor: cardBg }]}>
               <View style={[styles.step, { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator }]}>
                 <View style={styles.stepHead}>

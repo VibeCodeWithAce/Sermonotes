@@ -103,6 +103,16 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
     #editor {
       min-height: 60vh;
     }
+    /* iPad: keep lines a comfortable reading length */
+    #meta, #title, #editor {
+      max-width: 720px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    @media (min-width: 700px) {
+      #meta { padding-top: 14px; }
+      #title { font-size: 36px; padding-top: 14px; padding-bottom: 12px; }
+    }
     .ProseMirror {
       outline: none;
       min-height: 60vh;
@@ -200,6 +210,7 @@ export function generateEditorHtml(options: EditorHtmlOptions): string {
         titleEl.style.height = titleEl.scrollHeight + 'px';
       }
       resizeTitle();
+      window.addEventListener('resize', resizeTitle); // rotation, list shown or hidden
 
       // === Date + word count line ===
       var metaEl = document.getElementById('meta');
