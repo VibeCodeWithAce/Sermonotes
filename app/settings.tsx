@@ -347,8 +347,11 @@ export default function SettingsScreen() {
   const { settings } = state;
 
   // iPad: a centred page, in two columns when there is room
-  const pageWidth = isWide ? Math.min(width, twoColumns ? 1080 : 680) : width;
-  const side = (width - pageWidth) / 2;
+  const room = width - insets.left - insets.right;
+  const pageWidth = isWide ? Math.min(room, twoColumns ? 1080 : 680) : room;
+  const side = (room - pageWidth) / 2;
+  const left = side + insets.left;
+  const right = side + insets.right;
 
   // iOS grouped style: page is the darker/greyer layer, cards sit on top.
   const pageBg = isDark ? colors.background : colors.secondaryBg;
@@ -394,7 +397,7 @@ export default function SettingsScreen() {
   return (
     <View style={[styles.container, { backgroundColor: pageBg }]}>
       <BrandGlow isDark={isDark} />
-      <View style={[styles.nav, { paddingTop: insets.top, marginLeft: side }]}>
+      <View style={[styles.nav, { paddingTop: Math.max(insets.top, 12), marginLeft: left }]}>
         <Pressable
           onPress={() => router.back()}
           hitSlop={8}
@@ -409,7 +412,7 @@ export default function SettingsScreen() {
 
       <ScrollView
         scrollEnabled={scrollEnabled}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 28, paddingHorizontal: side }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 28, paddingLeft: left, paddingRight: right }}
         showsVerticalScrollIndicator={false}
       >
         <Text style={[styles.largeTitle, { color: colors.text }]} accessibilityRole="header">
@@ -504,7 +507,7 @@ export default function SettingsScreen() {
             onPress={async () => {
               haptic.selection();
               await updateSetting('onboarded', '0');
-              router.back();
+              router.dismissTo('/');
             }}
           />
         </View>

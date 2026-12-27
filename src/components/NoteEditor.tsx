@@ -72,13 +72,15 @@ interface Props {
   listHidden?: boolean;
   onShowList?: () => void;
   onNewNote?: () => void;
+  /** Fires when a verse is tapped, and again when its card closes. */
+  onVerseOpenChange?: (open: boolean) => void;
   /** iPad: width taken by the list, so the verse card centres over the note. */
   leadingInset?: number;
 }
 
 /** One note. Render with key={id}: it loads its content once, when it mounts. */
 export const NoteEditor = forwardRef<NoteEditorRef, Props>(function NoteEditor(
-  { id, onExit, split = false, listHidden = false, onShowList, onNewNote, leadingInset = 0 },
+  { id, onExit, split = false, listHidden = false, onShowList, onNewNote, onVerseOpenChange, leadingInset = 0 },
   ref
 ) {
   const { state, colors, isDark, refreshStatusBar, updateNote, deleteNote, getDb } = useApp();
@@ -230,6 +232,7 @@ export const NoteEditor = forwardRef<NoteEditorRef, Props>(function NoteEditor(
 
   const handleVerseTap = useCallback((reference: string, endPos: number | null) => {
     haptic.tap();
+    onVerseOpenChange?.(true);
     setTappedReference(reference);
     tappedEndPosRef.current = endPos;
     editorRef.current?.blur();
@@ -251,20 +254,22 @@ export const NoteEditor = forwardRef<NoteEditorRef, Props>(function NoteEditor(
     };
     const sub = Keyboard.addListener('keyboardDidHide', show);
     const fallback = setTimeout(show, 700);
-  }, []);
+  }, [onVerseOpenChange]);
 
   const handleVerseInsert = useCallback(
     (reference: string, text: string, translation: string, verses: { verse: number; text: string; red?: [number, number][] }[]) => {
       haptic.success();
       setVerseSheetVisible(false);
+      onVerseOpenChange?.(false);
       editorRef.current?.insertVerseText(reference, text, translation, tappedEndPosRef.current, verses);
     },
-    []
+    [onVerseOpenChange]
   );
 
   const handleVerseClose = useCallback(() => {
     setVerseSheetVisible(false);
-  }, []);
+    onVerseOpenChange?.(false);
+  }, [onVerseOpenChange]);
 
   const handleBack = useCallback(() => {
     flushSave();
@@ -283,13 +288,16 @@ export const NoteEditor = forwardRef<NoteEditorRef, Props>(function NoteEditor(
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: colors.background }]}
+      style={[
+        styles.container,
+        { backgroundColor: colors.background, paddingLeft: leadingInset ? 0 : insets.left, paddingRight: insets.right },
+      ]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <BrandGlow isDark={isDark} />
 
       {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + 2 }]}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) + 2 }]}>
         {split && !listHidden ? (
           <View />
         ) : (

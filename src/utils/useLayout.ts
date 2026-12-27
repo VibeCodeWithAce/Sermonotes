@@ -1,7 +1,10 @@
 import { useWindowDimensions } from 'react-native';
 
-/** Below this the app uses the phone layout, including narrow iPad windows. */
-const SPLIT_MIN_WIDTH = 700;
+/**
+ * Below this the app uses the phone layout: iPhones, a closed iPhone Duo and
+ * narrow iPad windows. An open iPhone Duo is 951x669 points, 669 wide upright.
+ */
+const SPLIT_MIN_WIDTH = 640;
 
 /**
  * Which layout fits the current window. Based on the window, not the device,
@@ -16,9 +19,11 @@ export function useLayout() {
     /** Room for the notes list and the note together. */
     isWide,
     /** Room to keep the list beside the note instead of sliding it over. */
-    canPinSidebar: width >= 1000 && width > height,
-    sidebarWidth: width >= 1200 ? 372 : 330,
+    canPinSidebar: width >= 900 && width > height,
+    /** Too tight for both while the keyboard is up (iPhone Duo): the list steps aside. */
+    hideListWhileTyping: width < 1000,
+    sidebarWidth: width >= 1200 ? 372 : width >= 1000 ? 330 : 290,
     /** Room for two columns of settings. */
-    twoColumns: width >= 1000,
+    twoColumns: width >= 900,
   };
 }

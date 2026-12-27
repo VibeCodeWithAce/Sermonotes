@@ -35,6 +35,7 @@ interface Props {
   sidebar?: boolean;
   selectedId?: string | null;
   onToggleSidebar?: () => void;
+  onSearchFocusChange?: (focused: boolean) => void;
   /** Lets the open note save its last edits before it is deleted, so Undo restores them. */
   onBeforeDelete?: (id: string) => Promise<void>;
 }
@@ -45,6 +46,7 @@ export function NotesList({
   sidebar = false,
   selectedId = null,
   onToggleSidebar,
+  onSearchFocusChange,
   onBeforeDelete,
 }: Props) {
   const { state, colors, isDark, refreshStatusBar, createNote, loadNotes, deleteNote, restoreNote, togglePin } = useApp();
@@ -222,6 +224,8 @@ export function NotesList({
             placeholderTextColor={colors.textSecondary}
             value={searchQuery}
             onChangeText={setSearchQuery}
+            onFocus={() => onSearchFocusChange?.(true)}
+            onBlur={() => onSearchFocusChange?.(false)}
             clearButtonMode="while-editing"
             returnKeyType="search"
             selectionColor={colors.accent}
@@ -233,11 +237,11 @@ export function NotesList({
   );
 
   return (
-    <View ref={rootRef} collapsable={false} style={[styles.container, { backgroundColor: pageBg }]}>
+    <View ref={rootRef} collapsable={false} style={[styles.container, { backgroundColor: pageBg, paddingLeft: insets.left, paddingRight: sidebar ? 0 : insets.right }]}>
       <BrandGlow isDark={isDark} />
 
       {/* Navigation bar (transparent so the glow shows through; the list starts below it) */}
-      <View style={[styles.navBar, { paddingTop: insets.top }]}>
+      <View style={[styles.navBar, { paddingTop: Math.max(insets.top, 12) }]}>
         <View style={styles.navSide}>
           {sidebar && (
             <IconButton
@@ -329,6 +333,7 @@ export function NotesList({
             styles.composeButton,
             {
               backgroundColor: colors.brand,
+              right: insets.right + 20,
               bottom: insets.bottom + 20,
               transform: [{ scale: pressed ? 0.94 : 1 }],
             },

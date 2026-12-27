@@ -190,7 +190,7 @@ export function VerseSheet({
       onRequestClose={onClose}
       onDismiss={refreshStatusBar}
     >
-      <View style={[styles.overlay, asCard && [styles.overlayCard, { paddingLeft: leadingInset }]]}>
+      <View style={[styles.overlay, asCard && [styles.overlayCard, { paddingLeft: leadingInset, paddingRight: insets.right }]]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close">
           <Animated.View
             style={[

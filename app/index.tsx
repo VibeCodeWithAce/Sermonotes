@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useApp } from '../src/context/AppContext';
 import { useLayout } from '../src/utils/useLayout';
 import { NotesList } from '../src/components/NotesList';
@@ -11,6 +11,18 @@ export default function HomeScreen() {
   const { state, colors, isDark, updateSetting } = useApp();
   const { isWide } = useLayout();
   const router = useRouter();
+  const focused = useIsFocused();
+
+  // Wide windows show the list and a note together. Once open, that stays when
+  // the window narrows (folding an iPhone Duo), so the note is not closed on
+  // someone mid-sentence; its back button returns to the list.
+  // Never switch while another screen is on top: that screen may be editing a
+  // note, and the same note must not be open twice.
+  const [split, setSplit] = useState(isWide);
+  useEffect(() => {
+    if (isWide && focused) setSplit(true);
+  }, [isWide, focused]);
+  const closeNote = useCallback(() => setSplit(false), []);
 
   if (!state.dbReady) {
     return <View style={{ flex: 1, backgroundColor: isDark ? colors.background : colors.secondaryBg }} />;
@@ -22,7 +34,7 @@ export default function HomeScreen() {
 
   const openSettings = () => router.push('/settings');
 
-  if (isWide) return <SplitNotes onOpenSettings={openSettings} />;
+  if (split) return <SplitNotes onExit={closeNote} onOpenSettings={openSettings} />;
 
   return <NotesList onOpenNote={(id) => router.push(`/editor/${id}`)} onOpenSettings={openSettings} />;
 }

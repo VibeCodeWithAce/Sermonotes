@@ -141,7 +141,8 @@ export default function ChurchModeScreen() {
   const isIOS = Platform.OS === 'ios';
   const isPad = Platform.OS === 'ios' && Platform.isPad;
   const { width, isWide } = useLayout();
-  const side = isWide ? (width - Math.min(width, 640)) / 2 : 0; // iPad: centred column
+  const room = width - insets.left - insets.right;
+  const side = isWide ? (room - Math.min(room, 640)) / 2 : 0; // iPad: centred column
 
   const pillText = (t: string) => <Text style={[styles.pillText, { color: colors.text }]}>{t}</Text>;
 
@@ -161,7 +162,7 @@ export default function ChurchModeScreen() {
   return (
     <View style={[styles.container, { backgroundColor: pageBg }]}>
       <BrandGlow isDark={isDark} />
-      <View style={[styles.nav, { paddingTop: insets.top, marginLeft: side }]}>
+      <View style={[styles.nav, { paddingTop: Math.max(insets.top, 12), marginLeft: side + insets.left }]}>
         <Pressable
           onPress={() => router.back()}
           hitSlop={8}
@@ -174,7 +175,7 @@ export default function ChurchModeScreen() {
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32, paddingHorizontal: side }} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32, paddingLeft: side + insets.left, paddingRight: side + insets.right }} showsVerticalScrollIndicator={false}>
         <Text style={[styles.largeTitle, { color: colors.text }]} accessibilityRole="header">
           Church Mode
         </Text>
